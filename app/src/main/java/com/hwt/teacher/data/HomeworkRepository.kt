@@ -1,18 +1,28 @@
 package com.hwt.teacher.data
 
 import androidx.room.withTransaction
+import com.hwt.teacher.util.BackupManager
+import com.hwt.teacher.util.DateUtil
 import com.hwt.teacher.util.Ids
 import com.hwt.teacher.util.PasswordStore
+import com.hwt.teacher.util.QrCodec
+import com.hwt.teacher.util.SettingsDto
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 data class StudentView(val student: StudentEntity, val code: String)
@@ -44,15 +54,9 @@ data class AssignmentStats(
 
 data class AssignmentRowView(val assignment: AssignmentEntity, val stats: AssignmentStats)
 
-data class Bar(val id: String, val title: String, val date: String, val rate: Int)
-
-data class ClassSummary(val avg: Int, val pending: Int, val missTotal: Int, val bars: List<Bar>, val count: Int)
-
 data class PersonItem(val assignment: AssignmentEntity, val completion: String, val correction: String, val grade: String)
 
 data class PersonReport(val student: StudentView, val rate: Int, val doneCount: Int, val items: List<PersonItem>)
-
-data class MissEntry(val studentId: String, val code: String, val name: String, val assignmentTitle: String)
 
 private val DEFAULT_SETTINGS = SettingsEntity()
 
@@ -81,14 +85,28 @@ class HomeworkRepository(
 
     val classesFlow: Flow<List<ClassEntity>> = classDao.observeAll()
 
+    /**
+     * 应用级热流：整个进程只订阅一次数据库，所有 ViewModel / 页面共享同一份状态。
+     * 首次读库完成前为 null，页面据此等待首帧，避免先渲染默认值再跳变（闪烁）。
+     */
+    private val repoScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    val settingsState: StateFlow<SettingsEntity?> =
+        settingsFlow.stateIn(repoScope, SharingStarted.Eagerly, null)
+
+    val classesState: StateFlow<List<ClassEntity>?> =
+        classesFlow.stateIn(repoScope, SharingStarted.Eagerly, null)
+
     fun classById(id: String): Flow<ClassEntity?> = classDao.observeById(id)
 
     fun assignmentById(id: String): Flow<AssignmentEntity?> = assignmentDao.observeById(id)
 
     fun classCards(): Flow<List<ClassCardView>> =
         combine(classDao.observeAll(), studentDao.observeAll(), assignmentDao.observeAll()) { classes, students, assignments ->
+            val stuCount = students.groupingBy { it.classId }.eachCount()
+            val asgCount = assignments.groupingBy { it.classId }.eachCount()
             classes.map { c ->
-                ClassCardView(c, students.count { it.classId == c.id }, assignments.count { it.classId == c.id })
+                ClassCardView(c, stuCount[c.id] ?: 0, asgCount[c.id] ?: 0)
             }
         }
 
@@ -132,41 +150,12 @@ class HomeworkRepository(
             recordDao.observeByClass(classId),
             settingsFlow
         ) { assignments, students, records, settings ->
-            val map = records.associateBy { it.assignmentId to it.studentId }
+            // 按作业分组一次，避免每份作业遍历全部记录（O(作业数 × 记录数) -> O(记录数)）
+            val byAssignment = records.groupBy { it.assignmentId }
             assignments.map { a ->
-                val stats = computeStats(students, a.id, map, settings)
+                val stats = computeStats(students, byAssignment[a.id].orEmpty(), settings)
                 AssignmentRowView(a, stats)
             }
-        }
-
-    fun classSummary(classId: String): Flow<ClassSummary?> =
-        assignmentRows(classId).map { rows ->
-            if (rows.isEmpty()) null
-            else {
-                val recent = rows.take(5).reversed()
-                val bars = recent.map { Bar(it.assignment.id, it.assignment.title, it.assignment.assignedDate, it.stats.rate) }
-                val avg = (bars.map { it.rate }.average().roundToInt())
-                val pending = rows.sumOf { it.stats.pending }
-                val missTotal = rows.sumOf { it.stats.miss }
-                ClassSummary(avg, pending, missTotal, bars, rows.size)
-            }
-        }
-
-    fun missListFlow(classId: String): Flow<List<MissEntry>> =
-        assignmentRows(classId).map { rows ->
-            val recent = rows.take(2)
-            val out = mutableListOf<MissEntry>()
-            for (a in recent) {
-                val entryRows = entryRows(a.assignment.id).first()
-                for (r in entryRows) {
-                    if (r.completion == Completion.MISS) {
-                        out.add(MissEntry(
-                            r.student.id, r.code, r.student.name, a.assignment.title
-                        ))
-                    }
-                }
-            }
-            out
         }
 
     fun personReport(classId: String, studentId: String): Flow<PersonReport?> =
@@ -197,13 +186,13 @@ class HomeworkRepository(
 
     private fun computeStats(
         students: List<StudentEntity>,
-        assignmentId: String,
-        map: Map<Pair<String, String>, RecordEntity>,
+        records: List<RecordEntity>,
         settings: SettingsEntity
     ): AssignmentStats {
+        val map = records.associateBy { it.studentId }
         var done = 0; var miss = 0; var partial = 0; var pending = 0; var counted = 0
         students.forEach { s ->
-            val r = map[assignmentId to s.id]
+            val r = map[s.id]
             val completion = r?.completion ?: settings.defaultCompletion
             val correction = r?.correction ?: settings.defaultCorrection
             when (completion) {
@@ -224,12 +213,23 @@ class HomeworkRepository(
 
     private suspend fun now(): Long = System.currentTimeMillis()
 
-    private suspend fun currentSettings(): SettingsEntity = settingsDao.get() ?: DEFAULT_SETTINGS
+    private suspend fun currentSettings(): SettingsEntity =
+        settingsState.value ?: settingsDao.get() ?: DEFAULT_SETTINGS
 
-    private suspend fun updateSettings(transform: (SettingsEntity) -> SettingsEntity) {
+    /**
+     * 更新设置；只有业务设置真正变化时才发出 dataChanged（供自动备份防抖使用），
+     * 避免上传时间、连接状态等元数据更新反过来再触发一轮自动备份。
+     */
+    private suspend fun updateSettings(
+        notifyDataChange: Boolean = true,
+        transform: (SettingsEntity) -> SettingsEntity
+    ) {
         val cur = currentSettings()
-        settingsDao.upsert(transform(cur))
-        notifyChanged()
+        val next = transform(cur)
+        if (next != cur) {
+            settingsDao.upsert(next)
+            if (notifyDataChange) notifyChanged()
+        }
     }
 
     suspend fun ensureSettings() {
@@ -273,7 +273,7 @@ class HomeworkRepository(
     }
 
     suspend fun switchClass(classId: String) {
-        updateSettings { it.copy(currentClassId = classId) }
+        updateSettings(notifyDataChange = false) { it.copy(currentClassId = classId) }
     }
 
     suspend fun renameClass(classId: String, name: String) {
@@ -296,13 +296,16 @@ class HomeworkRepository(
 
     suspend fun renumberClass(classId: String): Int {
         val list = studentDao.listByClass(classId)
+        val t = now()
         var changed = 0
+        val updates = mutableListOf<StudentEntity>()
         list.forEachIndexed { i, s ->
             if (s.seq != i + 1) {
-                studentDao.upsert(s.copy(seq = i + 1, updatedAt = now()))
+                updates.add(s.copy(seq = i + 1, updatedAt = t))
                 changed++
             }
         }
+        if (updates.isNotEmpty()) studentDao.upsertAll(updates)
         notifyChanged()
         return changed
     }
@@ -317,7 +320,7 @@ class HomeworkRepository(
         }
         if (wasCurrent) {
             val remaining = classDao.listAll().firstOrNull()?.id
-            updateSettings { it.copy(currentClassId = remaining) }
+            updateSettings(notifyDataChange = false) { it.copy(currentClassId = remaining) }
         }
         notifyChanged()
     }
@@ -339,15 +342,21 @@ class HomeworkRepository(
         if (items.isEmpty()) return 0
         val cls = classDao.getById(classId) ?: return 0
         val t = now()
-        var seqs = studentDao.listByClass(classId).map { it.seq }.toMutableSet()
+        val seqs = studentDao.listByClass(classId).map { it.seq }.toMutableSet()
+        val existNames = studentDao.names(classId).toMutableSet()
+        val seen = mutableSetOf<String>()
         val newList = mutableListOf<StudentEntity>()
-        items.forEach { (name, note) ->
+        items.forEach { (rawName, rawNote) ->
+            val name = rawName.trim()
+            if (name.isEmpty() || name in existNames || !seen.add(name)) return@forEach
             val seq = nextSeq(cls.recycle, seqs)
             seqs.add(seq)
-            newList.add(StudentEntity(Ids.new(), classId, seq, name, note, t, t))
+            newList.add(StudentEntity(Ids.new(), classId, seq, name, rawNote.trim(), t, t))
         }
-        studentDao.upsertAll(newList)
-        notifyChanged()
+        if (newList.isNotEmpty()) {
+            studentDao.upsertAll(newList)
+            notifyChanged()
+        }
         return newList.size
     }
 
@@ -397,7 +406,7 @@ class HomeworkRepository(
     suspend fun createAssignment(classId: String, title: String): String {
         val id = Ids.new()
         val t = now()
-        assignmentDao.upsert(AssignmentEntity(id, classId, title.trim(), com.hwt.teacher.util.DateUtil.today(), "", t, t))
+        assignmentDao.upsert(AssignmentEntity(id, classId, title.trim(), DateUtil.today(), "", t, t))
         notifyChanged()
         return id
     }
@@ -487,14 +496,14 @@ class HomeworkRepository(
     }
 
     suspend fun updateAutoBackup(on: Boolean) {
-        updateSettings { it.copy(autoBackup = on) }
+        updateSettings(notifyDataChange = false) { it.copy(autoBackup = on) }
     }
 
-    suspend fun webdavPassword(): String = passwordStore.get()
+    suspend fun webdavPassword(): String = withContext(Dispatchers.IO) { passwordStore.get() }
 
     suspend fun saveWebdavConfig(enabled: Boolean, url: String, username: String, password: String) {
-        passwordStore.set(password)
-        updateSettings {
+        withContext(Dispatchers.IO) { passwordStore.set(password) }
+        updateSettings(notifyDataChange = false) {
             it.copy(
                 webdavEnabled = enabled,
                 webdavUrl = url.trim(),
@@ -506,43 +515,62 @@ class HomeworkRepository(
     }
 
     suspend fun setWebdavTested(result: String?, error: String? = null) {
-        updateSettings { it.copy(webdavTested = result, webdavLastError = error) }
+        updateSettings(notifyDataChange = false) { it.copy(webdavTested = result, webdavLastError = error) }
     }
 
     suspend fun setBackupError(err: String?) {
-        updateSettings { it.copy(webdavLastError = err) }
+        updateSettings(notifyDataChange = false) { it.copy(webdavLastError = err) }
     }
 
     suspend fun markBackupUploaded() {
-        updateSettings { it.copy(lastBackupAt = System.currentTimeMillis(), webdavLastError = null) }
+        updateSettings(notifyDataChange = false) { it.copy(lastBackupAt = System.currentTimeMillis(), webdavLastError = null) }
     }
 
     // ---------- 备份 ----------
 
-    suspend fun exportBackup(): String {
-        val settings = currentSettings()
-        return com.hwt.teacher.util.BackupManager.toJson(
-            settings,
-            classDao.listAll(),
-            studentDao.listAll(),
-            assignmentDao.listAll(),
-            recordDao.listAll()
-        )
+    suspend fun exportBackup(): String = withContext(Dispatchers.IO) {
+        db.withTransaction {
+            BackupManager.toJson(
+                currentSettings(),
+                classDao.listAll(),
+                studentDao.listAll(),
+                assignmentDao.listAll(),
+                recordDao.listAll()
+            )
+        }
     }
 
-    suspend fun importBackup(json: String): Boolean {
-        val file = com.hwt.teacher.util.BackupManager.parse(json) ?: return false
-        val data = file.data ?: return false
+    /**
+     * 全量恢复备份：在同一事务内先清空本地各表再写入备份内容，确保不残留备份之外的班级/学生/作业。
+     * 备份格式或 version 不支持、或包含无效结构时返回 false。
+     */
+    suspend fun importBackup(json: String): Boolean = withContext(Dispatchers.IO) {
+        val data = BackupManager.parse(json)?.data ?: return@withContext false
+        if (data.classes.isEmpty()) return@withContext false
+        val classes = data.classes.map(BackupManager::toClass)
+        val classIds = classes.map { it.id }.toSet()
+        if (classIds.size != classes.size) return@withContext false
+        val students = data.students.filter { it.classId in classIds }.map(BackupManager::toStudent)
+        val studentIds = students.map { it.id }.toSet()
+        val assignments = data.assignments.filter { it.classId in classIds }.map(BackupManager::toAssignment)
+        val assignmentIds = assignments.map { it.id }.toSet()
+        val records = data.records.filter {
+            it.classId in classIds && it.studentId in studentIds && it.assignmentId in assignmentIds
+        }.map(BackupManager::toRecord)
+
         db.withTransaction {
             recordDao.deleteAll()
-            settingsDao.upsert(com.hwt.teacher.util.BackupManager.toSettings(data.settings.firstOrNull() ?: com.hwt.teacher.util.SettingsDto()))
-            data.classes.map { com.hwt.teacher.util.BackupManager.toClass(it) }.forEach { classDao.upsert(it) }
-            data.students.map { com.hwt.teacher.util.BackupManager.toStudent(it) }.forEach { studentDao.upsert(it) }
-            data.assignments.map { com.hwt.teacher.util.BackupManager.toAssignment(it) }.forEach { assignmentDao.upsert(it) }
-            data.records.map { com.hwt.teacher.util.BackupManager.toRecord(it) }.forEach { recordDao.upsert(it) }
+            assignmentDao.deleteAll()
+            studentDao.deleteAll()
+            classDao.deleteAll()
+            settingsDao.upsert(BackupManager.toSettings(data.settings.firstOrNull() ?: SettingsDto()))
+            classDao.upsertAll(classes)
+            if (students.isNotEmpty()) studentDao.upsertAll(students)
+            if (assignments.isNotEmpty()) assignmentDao.upsertAll(assignments)
+            if (records.isNotEmpty()) recordDao.upsertAll(records)
         }
         notifyChanged()
-        return true
+        true
     }
 
     // ---------- 数据导出快照（报表导出） ----------
@@ -554,15 +582,15 @@ class HomeworkRepository(
     // ---------- 扫码解析（附录 A） ----------
 
     sealed class ScanResolution {
-        object NotOurs : ScanResolution()
-        object WrongClass : ScanResolution()
-        object NotFound : ScanResolution()
+        data object NotOurs : ScanResolution()
+        data object WrongClass : ScanResolution()
+        data object NotFound : ScanResolution()
         data class Student(val studentId: String, val name: String) : ScanResolution()
     }
 
     suspend fun resolveScan(assignmentId: String, raw: String): ScanResolution {
+        val parsed = QrCodec.parse(raw) ?: return ScanResolution.NotOurs
         val a = assignmentDao.getById(assignmentId) ?: return ScanResolution.NotFound
-        val parsed = com.hwt.teacher.util.QrCodec.parse(raw) ?: return ScanResolution.NotOurs
         if (parsed.classId != a.classId) return ScanResolution.WrongClass
         val student = if (parsed.studentId != null) {
             studentDao.getById(parsed.studentId)?.takeIf { it.classId == a.classId }

@@ -20,6 +20,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -37,8 +39,7 @@ class BackupUploader @Inject constructor(
     @ApplicationContext private val context: Context
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val lock = Any()
-    private var uploading = false
+    private val uploadMutex = Mutex()
     private var pendingJob: Job? = null
 
     fun startAutoBackupLoop() {
@@ -68,34 +69,37 @@ class BackupUploader @Inject constructor(
         val request = OneTimeWorkRequestBuilder<BackupRetryWorker>()
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 10, TimeUnit.SECONDS)
             .build()
+        // 已有重试排队时保留原任务，避免每次失败都 REPLACE 导致退避时间被重置
         WorkManager.getInstance(context)
-            .enqueueUniqueWork("hwt-backup-retry", ExistingWorkPolicy.REPLACE, request)
+            .enqueueUniqueWork("hwt-backup-retry", ExistingWorkPolicy.KEEP, request)
     }
 
     /** 返回 null 表示成功，否则返回错误信息。 */
-    suspend fun uploadNow(notifyError: Boolean = true): String? {
+    suspend fun uploadNow(notifyError: Boolean = true): String? = uploadMutex.withLock {
         val settings = repository.settingsFlow.first()
-        if (!settings.webdavEnabled) return "请先启用 WebDAV"
-        if (settings.webdavUrl.isBlank() || settings.webdavUsername.isBlank()) return "WebDAV 配置不完整"
+        if (!settings.webdavEnabled) return@withLock "请先启用 WebDAV"
+        if (settings.webdavUrl.isBlank() || settings.webdavUsername.isBlank()) return@withLock "WebDAV 配置不完整"
         val password = repository.webdavPassword()
-        synchronized(lock) {
-            if (uploading) return "上传进行中"
-            uploading = true
-        }
-        return try {
+        try {
             val client = WebdavClient(settings.webdavUrl, settings.webdavUsername, password)
             val json = repository.exportBackup()
-            val name = DateUtil.backupName()
-            client.upload(name, json.toByteArray(Charsets.UTF_8))
+            client.upload(DateUtil.backupName(), json.toByteArray(Charsets.UTF_8))
             repository.markBackupUploaded()
             repository.setWebdavTested("ok")
+            pruneOldBackups(client, settings.webdavKeep)
             null
         } catch (e: Exception) {
             val msg = describe(e)
             if (notifyError) repository.setBackupError(msg)
             msg
-        } finally {
-            synchronized(lock) { uploading = false }
+        }
+    }
+
+    /** 仅保留最新的 webdavKeep 份备份；清理失败不影响本次上传结果。 */
+    private suspend fun pruneOldBackups(client: WebdavClient, keep: Int) {
+        if (keep <= 0) return
+        runCatching {
+            client.list().drop(keep).forEach { runCatching { client.delete(it.name) } }
         }
     }
 
@@ -129,7 +133,7 @@ class BackupUploader @Inject constructor(
 
     private fun validateUrl(raw: String): String? {
         val url = raw.trim()
-        if (!url.startsWith("http://") && !url.startsWith("https://")) {
+        if (!url.startsWith("https://")) {
             return "地址需以 https:// 开头"
         }
         return null
@@ -177,7 +181,14 @@ class BackupRetryWorker(
         val app = applicationContext as? HomeworkApplication ?: return Result.failure()
         return try {
             val err = app.uploader.uploadNow(notifyError = false)
-            if (err == null) Result.success() else Result.retry()
+            // 配置关闭/不完整属于永久性失败，不再重试
+            if (err == null || err.startsWith("请先启用") || err.startsWith("WebDAV 配置")) {
+                Result.success()
+            } else {
+                Result.retry()
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Result.retry()
         }

@@ -28,11 +28,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -53,10 +53,6 @@ import com.hwt.teacher.ui.components.HwtButton
 import com.hwt.teacher.ui.components.IconButton
 import com.hwt.teacher.ui.components.MarkGroupPanel
 import com.hwt.teacher.ui.components.collectAsStateCompat
-import com.hwt.teacher.ui.theme.ScanBg
-import com.hwt.teacher.ui.theme.ScanToastBg
-import com.hwt.teacher.ui.theme.ScanViewfinder
-import com.hwt.teacher.ui.theme.StDone
 import com.hwt.teacher.vm.ScanViewModel
 
 @Composable
@@ -65,7 +61,8 @@ fun ScanScreen(nav: NavHostController, vm: ScanViewModel = hiltViewModel()) {
     val lifecycleOwner = LocalLifecycleOwner.current
     val pick by vm.scanPick.collectAsStateCompat()
     val summary by vm.scanSummary.collectAsStateCompat()
-    val lastMsg by vm.lastMessage.collectAsStateCompat()
+    val lastFeedback by vm.lastMessage.collectAsStateCompat()
+    val lastMsg = lastFeedback?.text
 
     var hasPermission by remember {
         mutableStateOf(
@@ -81,7 +78,7 @@ fun ScanScreen(nav: NavHostController, vm: ScanViewModel = hiltViewModel()) {
     Column(
         Modifier
             .fillMaxSize()
-            .background(ScanBg)
+            .background(Color(0xFF121615))
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
@@ -107,6 +104,71 @@ fun ScanScreen(nav: NavHostController, vm: ScanViewModel = hiltViewModel()) {
             }
         } else {
             Column(Modifier.fillMaxSize()) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .padding(16.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        // 不写 fillMaxWidth：由 aspectRatio 在宽高约束内取最大正方形，
+                        // 结果提示条出现或屏幕较矮时预览会等比缩小，而不是撑出父容器盖住下方选项。
+                        Modifier
+                            .aspectRatio(1f)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(Color(0xFF1B2220))
+                    ) {
+                        val previewView = remember {
+                            PreviewView(context).apply {
+                                implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+                            }
+                        }
+                        DisposableEffect(cameraFacing) {
+                            val executor = java.util.concurrent.Executors.newSingleThreadExecutor()
+                            val future = ProcessCameraProvider.getInstance(context)
+                            var provider: ProcessCameraProvider? = null
+                            var disposed = false
+                            future.addListener({
+                                if (disposed) {
+                                    executor.shutdown()
+                                    return@addListener
+                                }
+                                val p = future.get()
+                                provider = p
+                                val preview = Preview.Builder().build().also {
+                                    it.setSurfaceProvider(previewView.surfaceProvider)
+                                }
+                                val analysis = ImageAnalysis.Builder()
+                                    .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                                    .build()
+                                // 解码放专用后台线程，避免逐帧 ZXing 运算占满主线程导致掉帧
+                                analysis.setAnalyzer(executor) { image ->
+                                    try {
+                                        val text = ScanDecoder.decode(image)
+                                        if (text != null) vm.onScan(text)
+                                    } finally {
+                                        image.close()
+                                    }
+                                }
+                                val selector = CameraSelector.Builder()
+                                    .requireLensFacing(cameraFacing)
+                                    .build()
+                                p.unbindAll()
+                                p.bindToLifecycle(lifecycleOwner, selector, preview, analysis)
+                            }, ContextCompat.getMainExecutor(context))
+                            onDispose {
+                                disposed = true
+                                provider?.unbindAll()
+                                executor.shutdownNow()
+                            }
+                        }
+                        AndroidView(
+                            factory = { previewView },
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                }
                 Text(
                     if (summary.isEmpty()) "请至少选一项" else "扫到即标记为：$summary",
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
@@ -136,69 +198,20 @@ fun ScanScreen(nav: NavHostController, vm: ScanViewModel = hiltViewModel()) {
                         dark = true
                     )
                 }
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                        .padding(16.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .aspectRatio(1f)
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(ScanViewfinder)
-                    ) {
-                        val previewView = remember {
-                            PreviewView(context).apply {
-                                implementationMode = PreviewView.ImplementationMode.COMPATIBLE
-                            }
-                        }
-                        DisposableEffect(cameraFacing) {
-                            val future = ProcessCameraProvider.getInstance(context)
-                            var provider: ProcessCameraProvider? = null
-                            future.addListener({
-                                val p = future.get()
-                                provider = p
-                                val preview = Preview.Builder().build().also {
-                                    it.setSurfaceProvider(previewView.surfaceProvider)
-                                }
-                                val analysis = ImageAnalysis.Builder()
-                                    .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
-                                    .build()
-                                analysis.setAnalyzer(ContextCompat.getMainExecutor(context)) { image ->
-                                    val text = ScanDecoder.decode(image)
-                                    image.close()
-                                    if (text != null) vm.onScan(text)
-                                }
-                                val selector = CameraSelector.Builder()
-                                    .requireLensFacing(cameraFacing)
-                                    .build()
-                                p.unbindAll()
-                                p.bindToLifecycle(lifecycleOwner, selector, preview, analysis)
-                            }, ContextCompat.getMainExecutor(context))
-                            onDispose { provider?.unbindAll() }
-                        }
-                        AndroidView(
-                            factory = { previewView },
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    }
-                }
                 if (lastMsg != null) {
+                    val isErr = !lastMsg.startsWith("已记录")
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp, vertical = 8.dp)
                             .clip(RoundedCornerShape(8.dp))
-                            .background(ScanToastBg)
+                            .background(Color(0xFF232826))
                             .padding(horizontal = 16.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(AppIcons.Check, null, tint = StDone, modifier = Modifier.size(18.dp))
+                        Icon(if (isErr) AppIcons.Info else AppIcons.Check, null, tint = if (isErr) Color(0xFFFFB4AB) else Color(0xFF54DBC8), modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text(lastMsg ?: "", fontSize = 14.sp, color = Color(0xFFE6E0E9))
+                        Text(lastMsg, fontSize = 14.sp, color = Color(0xFFE6E0E9))
                     }
                 }
                 Row(

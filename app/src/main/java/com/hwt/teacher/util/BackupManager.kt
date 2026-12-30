@@ -25,28 +25,28 @@ data class BackupData(
 )
 
 data class SettingsDto(
-    val id: String = "app",
+    val id: String? = "app",
     val currentClassId: String? = null,
     val onboarded: Boolean = false,
-    val defaultCompletion: String = "miss",
-    val defaultCorrection: String = "pending",
+    val defaultCompletion: String? = "miss",
+    val defaultCorrection: String? = "pending",
     val qrPerRow: Int = 3,
     val qrMargin: Int = 8,
-    val qrLevel: String = "M",
+    val qrLevel: String? = "M",
     val qrWithNo: Boolean = true,
     val autoBackup: Boolean = false,
     val lastBackupAt: String? = null,
     val webdavEnabled: Boolean = false,
-    val webdavUrl: String = "",
-    val webdavUsername: String = "",
+    val webdavUrl: String? = "",
+    val webdavUsername: String? = "",
     val webdavKeep: Int = 5
 )
 
 data class ClassDto(
-    val id: String,
-    val name: String,
-    val note: String = "",
-    val prefix: String = "",
+    val id: String? = null,
+    val name: String? = null,
+    val note: String? = "",
+    val prefix: String? = "",
     val digits: Int = 2,
     val recycle: Boolean = false,
     val createdAt: String? = null,
@@ -54,38 +54,41 @@ data class ClassDto(
 )
 
 data class StudentDto(
-    val id: String,
-    val classId: String,
-    val seq: Int,
-    val name: String,
-    val note: String = "",
+    val id: String? = null,
+    val classId: String? = null,
+    val seq: Int = 1,
+    val name: String? = null,
+    val note: String? = "",
     val createdAt: String? = null,
     val updatedAt: String? = null
 )
 
 data class AssignmentDto(
-    val id: String,
-    val classId: String,
-    val title: String,
-    val assignedDate: String,
-    val note: String = "",
+    val id: String? = null,
+    val classId: String? = null,
+    val title: String? = null,
+    val assignedDate: String? = null,
+    val note: String? = "",
     val createdAt: String? = null,
     val updatedAt: String? = null
 )
 
 data class RecordDto(
-    val id: String,
-    val assignmentId: String,
-    val studentId: String,
-    val classId: String,
-    val completion: String = "miss",
-    val correction: String = "pending",
+    val id: String? = null,
+    val assignmentId: String? = null,
+    val studentId: String? = null,
+    val classId: String? = null,
+    val completion: String? = "miss",
+    val correction: String? = "pending",
     val grade: String? = null,
     val comment: String? = null,
     val updatedAt: String? = null
 )
 
 object BackupManager {
+    const val FORMAT = "hwt-backup"
+    const val VERSION = 1
+
     private val gson: Gson = GsonBuilder().setPrettyPrinting().create()
 
     fun toJson(
@@ -96,6 +99,8 @@ object BackupManager {
         records: List<RecordEntity>
     ): String {
         val file = BackupFile(
+            format = FORMAT,
+            version = VERSION,
             exportedAt = DateUtil.toIso(System.currentTimeMillis()),
             data = BackupData(
                 settings = listOf(
@@ -133,11 +138,12 @@ object BackupManager {
         return gson.toJson(file)
     }
 
-    /** 校验并解析备份；格式不正确返回 null。 */
+    /** 校验 format 与 version 并解析备份；不合法返回 null。Gson 对缺失非空字段会赋 null，故这里统一兜底。 */
     fun parse(json: String): BackupFile? {
         return try {
             val file = gson.fromJson(json, BackupFile::class.java)
-            if (file.format != "hwt-backup") null else file
+            if (file?.format != FORMAT || file.version != VERSION) return null
+            file
         } catch (e: Exception) {
             null
         }
@@ -147,43 +153,48 @@ object BackupManager {
         id = "app",
         currentClassId = dto.currentClassId,
         onboarded = dto.onboarded,
-        defaultCompletion = dto.defaultCompletion,
-        defaultCorrection = dto.defaultCorrection,
-        qrPerRow = dto.qrPerRow,
-        qrMargin = dto.qrMargin,
-        qrLevel = dto.qrLevel,
+        defaultCompletion = dto.defaultCompletion ?: "miss",
+        defaultCorrection = dto.defaultCorrection ?: "pending",
+        qrPerRow = dto.qrPerRow.coerceIn(1, 10),
+        qrMargin = dto.qrMargin.coerceIn(0, 50),
+        qrLevel = dto.qrLevel ?: "M",
         qrWithNo = dto.qrWithNo,
         autoBackup = dto.autoBackup,
         lastBackupAt = DateUtil.fromIso(dto.lastBackupAt),
         webdavEnabled = dto.webdavEnabled,
-        webdavUrl = dto.webdavUrl,
-        webdavUsername = dto.webdavUsername,
+        webdavUrl = dto.webdavUrl.orEmpty(),
+        webdavUsername = dto.webdavUsername.orEmpty(),
         webdavKeep = dto.webdavKeep
     )
 
     fun toClass(dto: ClassDto): ClassEntity = ClassEntity(
-        id = dto.id, name = dto.name, note = dto.note, prefix = dto.prefix,
-        digits = dto.digits, recycle = dto.recycle,
+        id = dto.id ?: Ids.new(), name = dto.name.orEmpty(), note = dto.note.orEmpty(),
+        prefix = dto.prefix.orEmpty(),
+        digits = dto.digits.coerceIn(1, 4), recycle = dto.recycle,
         createdAt = DateUtil.fromIso(dto.createdAt) ?: System.currentTimeMillis(),
         updatedAt = DateUtil.fromIso(dto.updatedAt) ?: System.currentTimeMillis()
     )
 
     fun toStudent(dto: StudentDto): StudentEntity = StudentEntity(
-        id = dto.id, classId = dto.classId, seq = dto.seq, name = dto.name, note = dto.note,
+        id = dto.id ?: Ids.new(), classId = dto.classId.orEmpty(), seq = dto.seq,
+        name = dto.name.orEmpty(), note = dto.note.orEmpty(),
         createdAt = DateUtil.fromIso(dto.createdAt) ?: System.currentTimeMillis(),
         updatedAt = DateUtil.fromIso(dto.updatedAt) ?: System.currentTimeMillis()
     )
 
     fun toAssignment(dto: AssignmentDto): AssignmentEntity = AssignmentEntity(
-        id = dto.id, classId = dto.classId, title = dto.title, assignedDate = dto.assignedDate,
-        note = dto.note,
+        id = dto.id ?: Ids.new(), classId = dto.classId.orEmpty(),
+        title = dto.title.orEmpty(), assignedDate = dto.assignedDate ?: DateUtil.today(),
+        note = dto.note.orEmpty(),
         createdAt = DateUtil.fromIso(dto.createdAt) ?: System.currentTimeMillis(),
         updatedAt = DateUtil.fromIso(dto.updatedAt) ?: System.currentTimeMillis()
     )
 
     fun toRecord(dto: RecordDto): RecordEntity = RecordEntity(
-        id = dto.id, assignmentId = dto.assignmentId, studentId = dto.studentId,
-        classId = dto.classId, completion = dto.completion, correction = dto.correction,
+        id = dto.id ?: Ids.new(), assignmentId = dto.assignmentId.orEmpty(),
+        studentId = dto.studentId.orEmpty(),
+        classId = dto.classId.orEmpty(), completion = dto.completion ?: "miss",
+        correction = dto.correction ?: "pending",
         grade = dto.grade, comment = dto.comment,
         updatedAt = DateUtil.fromIso(dto.updatedAt) ?: System.currentTimeMillis()
     )

@@ -1,6 +1,7 @@
 package com.hwt.teacher.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -10,22 +11,20 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.Icon
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -34,6 +33,8 @@ import com.hwt.teacher.data.AssignmentRowView
 import com.hwt.teacher.util.DateUtil
 import com.hwt.teacher.ui.components.AppTopBar
 import com.hwt.teacher.ui.components.ClassSelector
+import com.hwt.teacher.ui.components.DChip
+import com.hwt.teacher.ui.components.DChipTone
 import com.hwt.teacher.ui.components.DialogBody
 import com.hwt.teacher.ui.components.DialogConfig
 import com.hwt.teacher.ui.components.DialogMenuItem
@@ -42,10 +43,8 @@ import com.hwt.teacher.ui.components.EmptyState
 import com.hwt.teacher.ui.components.HwtCard
 import com.hwt.teacher.ui.components.HwtDialogHost
 import com.hwt.teacher.ui.components.HwtFab
+import com.hwt.teacher.ui.components.HwtTextField
 import com.hwt.teacher.ui.components.LayoutSpacing
-import com.hwt.teacher.ui.components.ListItemRow
-import com.hwt.teacher.ui.components.PillCount
-import com.hwt.teacher.ui.components.SectionTitle
 import com.hwt.teacher.ui.components.ToastBus
 import com.hwt.teacher.ui.components.collectAsStateCompat
 import com.hwt.teacher.vm.AppViewModel
@@ -60,8 +59,9 @@ fun HomeworkScreen(
 ) {
     val classes by vm.classes.collectAsStateCompat()
     val currentClass by vm.currentClass.collectAsStateCompat()
-    val rows by hwVm.rows.collectAsStateCompat()
-    val ready by hwVm.ready.collectAsStateCompat()
+    val rowsOrNull by hwVm.rows.collectAsStateCompat()
+    val rows = rowsOrNull.orEmpty()
+    val ready = rowsOrNull != null
 
     var dialog by remember { mutableStateOf<DialogConfig?>(null) }
     var newAssignmentDialog by remember { mutableStateOf(false) }
@@ -89,11 +89,8 @@ fun HomeworkScreen(
                         "asg-date" -> dialog = DialogConfig(
                             "修改布置日期",
                             DialogBody.Input(a.assignedDate, "格式 2026-09-01", "") {
-                                val fmt = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.CHINA)
-                                fmt.isLenient = false
-                                val ok = runCatching { fmt.parse(it) != null }.getOrDefault(false)
-                                if (!ok) { ToastBus.show("日期格式应为 yyyy-MM-dd，如 2026-09-01"); false }
-                                else { hwVm.updateAssignment(a.id, assignedDate = it); true }
+                                if (!DateUtil.isValidDate(it)) { ToastBus.show("日期格式应为 yyyy-MM-dd，如 2026-09-01"); false }
+                                else { hwVm.updateAssignment(a.id, assignedDate = it.trim()); true }
                             },
                             confirm = "确定"
                         )
@@ -111,7 +108,7 @@ fun HomeworkScreen(
     }
 
     Column(Modifier.fillMaxSize()) {
-        AppTopBar("作业", actions = {
+        AppTopBar("作业") {
             currentClass?.let { c ->
                 ClassSelector(c.name) {
                     dialog = DialogConfig(
@@ -125,7 +122,7 @@ fun HomeworkScreen(
                     )
                 }
             }
-        })
+        }
         Box(Modifier.fillMaxSize()) {
             if (currentClass == null) {
                 EmptyState(AppIcons.School, "还没有班级", "先到「班级」页新建一个班级")
@@ -136,14 +133,19 @@ fun HomeworkScreen(
             } else {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = LayoutSpacing.FabListBottom)
+                    contentPadding = PaddingValues(bottom = 176.dp)
                 ) {
                     items(rows, key = { it.assignment.id }) { row ->
-                        AssignmentRow(row, onClick = { onOpenEntry(row.assignment.id) }, onLongClick = { openAssignmentMenu(row) })
+                        AssignmentRow(
+                            row = row,
+                            modifier = Modifier.padding(horizontal = LayoutSpacing.Screen, vertical = 5.dp),
+                            onClick = { onOpenEntry(row.assignment.id) },
+                            onLongClick = { openAssignmentMenu(row) }
+                        )
                     }
                 }
             }
-            Box(Modifier.align(Alignment.BottomEnd).padding(LayoutSpacing.FabMargin)) {
+            Box(Modifier.align(Alignment.BottomEnd).padding(end = LayoutSpacing.FabMargin, bottom = LayoutSpacing.FabAboveNav + 88.dp)) {
                 HwtFab(AppIcons.Add, "布置作业") { newAssignmentDialog = true }
             }
         }
@@ -155,9 +157,7 @@ fun HomeworkScreen(
         val c = currentClass
         NewAssignmentDialog(
             onDone = { title ->
-                if (c != null) {
-                    hwVm.createAssignment(c.id, title) { id -> onAddAssignment(id) }
-                }
+                if (c != null) hwVm.createAssignment(c.id, title) { id -> onAddAssignment(id) }
             },
             onDismiss = { newAssignmentDialog = false }
         )
@@ -165,19 +165,29 @@ fun HomeworkScreen(
 }
 
 @Composable
-private fun AssignmentRow(row: AssignmentRowView, onClick: () -> Unit, onLongClick: () -> Unit) {
-    HwtCard(modifier = Modifier.padding(horizontal = LayoutSpacing.Screen, vertical = LayoutSpacing.CardGap)) {
-        ListItemRow(
-            avatar = null,
-            title = row.assignment.title,
-            sub = "${DateUtil.monthDay(row.assignment.assignedDate)} · 完成率 ${row.stats.rate}% · 待订正 ${row.stats.pending}",
-            onClick = onClick,
-            onLongClick = onLongClick,
-            trailing = {
-                PillCount("${row.stats.counted}/${row.stats.total}")
-            },
-            minHeight = LayoutSpacing.CardRowHeight
-        )
+private fun AssignmentRow(row: AssignmentRowView, modifier: Modifier = Modifier, onClick: () -> Unit, onLongClick: () -> Unit) {
+    HwtCard(modifier = modifier, onClick = onClick, onLongClick = onLongClick, contentPadding = 15.dp) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(row.assignment.title, fontSize = 16.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    "${DateUtil.monthDay(row.assignment.assignedDate)} · 完成率 ${row.stats.rate}% · 待订正 ${row.stats.pending}",
+                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            DChip("${row.stats.counted}/${row.stats.total}", tone = if (row.stats.miss == 0) DChipTone.Ok else DChipTone.Primary)
+        }
+        Spacer(Modifier.height(10.dp))
+        Box(
+            Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest)
+        ) {
+            Box(
+                Modifier.fillMaxWidth(fraction = (row.stats.rate / 100f).coerceIn(0f, 1f))
+                    .height(4.dp).background(MaterialTheme.colorScheme.primary)
+            )
+        }
     }
 }
 
@@ -187,37 +197,19 @@ fun NewAssignmentDialog(
     onDismiss: () -> Unit
 ) {
     var title by remember { mutableStateOf("") }
-    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(androidx.compose.foundation.shape.RoundedCornerShape(28.dp))
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                .padding(24.dp)
-        ) {
-            Text("布置作业", fontSize = 18.sp, fontWeight = FontWeight.Normal)
-            Spacer(Modifier.height(12.dp))
-            com.hwt.teacher.ui.components.HwtTextField(title, { title = it }, "作业名称")
-            Spacer(Modifier.height(4.dp))
-            Text(
-                "日期默认为今天，新作业不会预先生成记录。",
-                fontSize = 12.sp,
-                lineHeight = 16.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(Modifier.height(16.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.End) {
-                com.hwt.teacher.ui.components.HwtTextButton("取消") { onDismiss() }
-                Spacer(Modifier.width(8.dp))
-                com.hwt.teacher.ui.components.HwtButton("布置", onClick = {
-                    if (title.isBlank()) {
-                        ToastBus.show("请输入作业名称")
-                        return@HwtButton
-                    }
-                    onDone(title)
-                    onDismiss()
-                })
-            }
+    FormSheet(title = "布置作业", onDismiss = onDismiss, confirmText = "布置", onConfirm = {
+        if (title.isBlank()) {
+            ToastBus.show("请输入作业名称")
+        } else {
+            onDone(title)
+            onDismiss()
         }
+    }) {
+        HwtTextField(title, { title = it }, "作业名称")
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "日期默认为今天，新作业不会预先生成记录。",
+            fontSize = 12.sp, lineHeight = 17.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }

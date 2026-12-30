@@ -1,6 +1,5 @@
 package com.hwt.teacher.ui.components
 
-import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -18,73 +17,65 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material3.ExtendedFloatingActionButton
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.hwt.teacher.data.Completion
 import com.hwt.teacher.data.Correction
 import com.hwt.teacher.data.Grade
 import com.hwt.teacher.data.Marks
-import com.hwt.teacher.ui.theme.ErrBannerBg
-import com.hwt.teacher.ui.theme.MdPrimary
-import com.hwt.teacher.ui.theme.OkBannerBg
-import com.hwt.teacher.ui.theme.OkBannerFg
-import com.hwt.teacher.ui.theme.StDone
-import com.hwt.teacher.ui.theme.StMiss
-import com.hwt.teacher.ui.theme.StNone
-import com.hwt.teacher.ui.theme.StPartial
-import com.hwt.teacher.ui.theme.StPending
+import com.hwt.teacher.ui.theme.LocalHwtColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.collect
 
 object LayoutSpacing {
     val Screen = 16.dp
-    val SectionTop = 16.dp
+    val SectionTop = 18.dp
     val SectionBottom = 8.dp
-    val CardGap = 8.dp
-    val CardRowHeight = 72
-    val ButtonGap = 12.dp
+    val ButtonGap = 10.dp
     val FabMargin = 16.dp
-    val FabListBottom = 88.dp
+    /** 悬浮 FAB 与底部胶囊导航之间的间距 */
+    val FabAboveNav = 24.dp
 }
 
-// ---------- 顶栏 ----------
+private val CardRadius = 24.dp
+
+// ---------- 顶栏（Bettbox CommonScaffold：透明、无阴影） ----------
 
 @Composable
 fun AppTopBar(
@@ -97,8 +88,8 @@ fun AppTopBar(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .height(64.dp)
-            .padding(horizontal = 12.dp, vertical = 0.dp),
+            .height(56.dp)
+            .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (onBack != null || leadingIcon != null) {
@@ -111,10 +102,11 @@ fun AppTopBar(
         Text(
             text = title,
             modifier = Modifier.weight(1f).padding(start = 4.dp),
-            fontSize = 18.sp,
+            fontSize = if (onBack != null) 18.sp else 20.sp,
             fontWeight = FontWeight.Medium,
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            overflow = TextOverflow.Ellipsis,
+            color = MaterialTheme.colorScheme.onSurface
         )
         actions()
     }
@@ -129,90 +121,85 @@ fun IconButton(icon: ImageVector, contentDescription: String, onClick: () -> Uni
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Icon(icon, contentDescription, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(24.dp))
+        Icon(
+            icon,
+            contentDescription,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(21.dp)
+        )
     }
 }
 
+/** 顶栏班级切换胶囊（Bettbox 次级容器圆角块） */
 @Composable
 fun ClassSelector(name: String, onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .clip(RoundedCornerShape(12.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .padding(horizontal = 11.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(3.dp)
     ) {
-        Text(name, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Icon(Icons.Filled.KeyboardArrowDown, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+        Text(
+            name, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface,
+            fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis
+        )
+        Icon(Icons.Filled.KeyboardArrowDown, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
     }
 }
 
-// ---------- 页签 ----------
+// ---------- 页签 / 标题 ----------
 
 @Composable
 fun HwtTabRow(tabs: List<Pair<String, String>>, selected: String, onSelect: (String) -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(48.dp)
-            .background(MaterialTheme.colorScheme.surface)
+            .padding(horizontal = LayoutSpacing.Screen, vertical = 8.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .padding(3.dp)
     ) {
         tabs.forEach { (key, label) ->
             val active = key == selected
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .fillMaxSize()
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null
-                    ) { onSelect(key) },
+                    .clip(RoundedCornerShape(13.dp))
+                    .background(if (active) LocalHwtColors.current.card else Color.Transparent)
+                    .clickable(onClick = { onSelect(key) })
+                    .padding(vertical = 8.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Spacer(Modifier.weight(1f))
-                    Text(
-                        label,
-                        fontSize = 14.sp,
-                        fontWeight = if (active) FontWeight.Medium else FontWeight.Normal,
-                        color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(Modifier.weight(1f))
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .height(3.dp)
-                            .background(if (active) MaterialTheme.colorScheme.primary else Color.Transparent)
-                    )
-                }
+                Text(
+                    label,
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = if (active) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
     }
 }
 
+/** 设置分组标题（Bettbox ListHeader：labelLarge + 80% 不透明灰字） */
 @Composable
-fun SectionTitle(text: String) {
+fun SectionTitle(text: String, modifier: Modifier = Modifier) {
     Text(
         text = text,
-        modifier = Modifier.padding(start = LayoutSpacing.Screen, end = LayoutSpacing.Screen, top = LayoutSpacing.SectionTop, bottom = LayoutSpacing.SectionBottom),
-        fontSize = 14.sp,
-        fontWeight = FontWeight.Medium,
-        color = MaterialTheme.colorScheme.primary
+        modifier = modifier.padding(
+            start = 24.dp, end = LayoutSpacing.Screen, top = LayoutSpacing.SectionTop, bottom = LayoutSpacing.SectionBottom
+        ),
+        fontSize = 13.sp,
+        fontWeight = FontWeight.SemiBold,
+        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
     )
 }
 
 @Composable
-fun GroupTitle(text: String) {
-    Text(
-        text = text,
-        modifier = Modifier.padding(start = LayoutSpacing.Screen, end = LayoutSpacing.Screen, top = LayoutSpacing.SectionTop, bottom = LayoutSpacing.SectionBottom),
-        fontSize = 12.sp,
-        fontWeight = FontWeight.Medium,
-        letterSpacing = 0.4.sp,
-        color = MaterialTheme.colorScheme.primary
-    )
-}
+fun GroupTitle(text: String) = SectionTitle(text)
 
 // ---------- 列表项 ----------
 
@@ -221,14 +208,14 @@ fun Avatar(text: String, modifier: Modifier = Modifier, size: Int = 40) {
     Box(
         modifier = modifier
             .size(size.dp)
-            .clip(CircleShape)
+            .clip(RoundedCornerShape((size * 0.34f).dp))
             .background(MaterialTheme.colorScheme.primaryContainer),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Medium,
+            fontSize = if (size >= 38) 13.sp else 11.sp,
+            fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onPrimaryContainer,
             maxLines = 1
         )
@@ -246,9 +233,7 @@ fun ListItemRow(
     onLongClick: (() -> Unit)? = null,
     minHeight: Int = 64
 ) {
-    val base = Modifier
-        .fillMaxWidth()
-        .height(minHeight.dp)
+    val base = Modifier.fillMaxWidth().height(minHeight.dp)
     val clickMod = when {
         onClick != null && onLongClick != null -> Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick)
         onClick != null -> Modifier.clickable(onClick = onClick)
@@ -264,7 +249,7 @@ fun ListItemRow(
         }
         Column(Modifier.weight(1f)) {
             if (title.isNotEmpty()) {
-                Text(title, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(title, fontSize = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurface)
                 if (sub != null) Spacer(Modifier.height(2.dp))
             }
             if (sub != null) {
@@ -279,51 +264,133 @@ fun ListItemRow(
 }
 
 @Composable
-fun HwtDivider(color: Color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-    Box(Modifier.fillMaxWidth().height(1.dp).background(color))
+fun HwtDivider(color: Color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)) {
+    Box(Modifier.fillMaxWidth().height(0.6.dp).background(color))
 }
+
+// ---------- Bettbox 卡片（24 圆角 + 软阴影 + 卡片底色，无粗边框） ----------
 
 @Composable
-fun PillCount(text: String) {
-    Box(
-        modifier = Modifier
-            .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.secondaryContainer)
-            .padding(horizontal = 8.dp, vertical = 2.dp)
-    ) {
-        Text(text, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSecondaryContainer)
+fun Modifier.hwtCardShadow(shape: RoundedCornerShape = RoundedCornerShape(CardRadius)): Modifier =
+    if (LocalHwtColors.current.isDark) {
+        this.shadow(2.dp, shape, ambientColor = Color.Black.copy(alpha = 0.35f), spotColor = Color.Black.copy(alpha = 0.4f))
+    } else {
+        this.shadow(3.dp, shape, ambientColor = Color(0x0F000000), spotColor = Color(0x14000000))
     }
-}
 
-// ---------- 卡片 ----------
-
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun HwtCard(
     modifier: Modifier = Modifier,
-    animate: Boolean = false,
+    onClick: (() -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null,
+    selected: Boolean = false,
+    contentPadding: Dp = 16.dp,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val shape = RoundedCornerShape(CardRadius)
+    val bg = if (selected) {
+        MaterialTheme.colorScheme.primary.copy(alpha = 0.09f).compositeOver(LocalHwtColors.current.card)
+    } else LocalHwtColors.current.card
+    val borderMod = when {
+        selected -> Modifier.border(1.25.dp, MaterialTheme.colorScheme.primary, shape)
+        else -> Modifier
+    }
+    val clickMod = when {
+        onClick != null && onLongClick != null -> Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick)
+        onClick != null -> Modifier.clickable(onClick = onClick)
+        else -> Modifier
+    }
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .then(if (animate) Modifier.animateContentSize() else Modifier)
-            .clip(RoundedCornerShape(12.dp))
-            .background(MaterialTheme.colorScheme.surface)
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
+            .hwtCardShadow(shape)
+            .clip(shape)
+            .background(bg)
+            .then(borderMod)
+            .then(clickMod)
+            .padding(contentPadding)
     ) { content() }
 }
 
-// ---------- 状态标 / 选择块 ----------
-
-fun markColor(kind: String, value: String?): Color = when (kind) {
-    Marks.GROUP_COMPLETION -> when (value) {
-        Completion.DONE -> StDone
-        Completion.PARTIAL -> StPartial
-        else -> StMiss
+/** InfoHeader（Bettbox：小图标 + 13sp 灰字标签 + 右侧动作） */
+@Composable
+fun CardHeader(
+    icon: ImageVector?,
+    label: String,
+    trailing: @Composable (() -> Unit)? = null
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            if (icon != null) Icon(icon, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(17.dp))
+            Text(label, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        trailing?.invoke()
     }
-    Marks.GROUP_CORRECTION -> if (value == Correction.FIXED) StDone else StPending
-    else -> if (value.isNullOrEmpty()) StNone else MdPrimary
 }
+
+/** 参数小标签 chip（Bettbox DashboardChip：primary 11% 底 + primary 字 + 8dp 圆角） */
+@Composable
+fun DChip(
+    text: String,
+    icon: ImageVector? = null,
+    tone: DChipTone = DChipTone.Primary,
+    onClick: (() -> Unit)? = null
+) {
+    val colors = LocalHwtColors.current
+    val (fg, bg) = when (tone) {
+        DChipTone.Primary -> MaterialTheme.colorScheme.primary to MaterialTheme.colorScheme.primary.copy(alpha = 0.11f)
+        DChipTone.Neutral -> MaterialTheme.colorScheme.onSurfaceVariant to MaterialTheme.colorScheme.surfaceContainerHigh
+        DChipTone.Ok -> colors.ok to colors.okBg
+        DChipTone.Miss -> colors.miss to colors.missBg
+        DChipTone.Pend -> colors.pend to colors.pendBg
+    }
+    val mod = if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier
+    Row(
+        modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(bg).then(mod).padding(horizontal = 8.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        if (icon != null) Icon(icon, null, tint = fg, modifier = Modifier.size(13.dp))
+        Text(text, fontSize = 11.sp, fontWeight = FontWeight.Medium, color = fg, maxLines = 1)
+    }
+}
+
+enum class DChipTone { Primary, Neutral, Ok, Miss, Pend }
+
+/** 快捷入口小卡（Bettbox SettingInfoCard） */
+@Composable
+fun ShortcutTile(icon: ImageVector, label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(20.dp))
+            .hwtCardShadow(RoundedCornerShape(20.dp))
+            .background(LocalHwtColors.current.card)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 13.dp, vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(9.dp)
+    ) {
+        Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+        Text(label, fontSize = 13.5.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+private fun Color.compositeOver(bg: Color): Color {
+    val a = this.alpha
+    return Color(
+        red = this.red * a + bg.red * (1 - a),
+        green = this.green * a + bg.green * (1 - a),
+        blue = this.blue * a + bg.blue * (1 - a),
+        alpha = 1f
+    )
+}
+
+// ---------- 状态标 / 选择块 ----------
 
 fun markLabel(kind: String, value: String?): String = when (kind) {
     Marks.GROUP_COMPLETION -> Completion.mark(value)
@@ -332,16 +399,17 @@ fun markLabel(kind: String, value: String?): String = when (kind) {
 }
 
 @Composable
-fun MarkBox(text: String, color: Color, modifier: Modifier = Modifier) {
-    Box(
-        modifier = Modifier
-            .size(32.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .border(1.dp, color, RoundedCornerShape(8.dp))
-            .then(modifier),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(text, color = color, fontSize = 13.sp, maxLines = 1)
+fun markColorFor(kind: String, value: String?): Pair<Color, Color> {
+    val c = LocalHwtColors.current
+    return when (kind) {
+        Marks.GROUP_COMPLETION -> when (value) {
+            Completion.DONE -> c.ok to c.okBg
+            Completion.PARTIAL -> c.part to c.partBg
+            else -> c.miss to c.missBg
+        }
+        Marks.GROUP_CORRECTION -> if (value == Correction.FIXED) c.ok to c.okBg else c.pend to c.pendBg
+        else -> if (value.isNullOrEmpty()) c.none to Color.Transparent
+        else MaterialTheme.colorScheme.primary to MaterialTheme.colorScheme.primary.copy(alpha = 0.13f)
     }
 }
 
@@ -353,34 +421,44 @@ fun MarkChip(
     onClick: () -> Unit,
     onLongClick: () -> Unit
 ) {
-    val color = markColor(kind, value)
-    MarkBox(
-        text = markLabel(kind, value),
-        color = color,
-        modifier = Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick)
-    )
+    val (fg, bg) = markColorFor(kind, value)
+    val borderColor = when {
+        kind == Marks.GROUP_GRADE -> if (value.isNullOrEmpty()) MaterialTheme.colorScheme.outlineVariant else Color.Transparent
+        else -> fg.copy(alpha = 0.28f)
+    }
+    val shape = RoundedCornerShape(11.dp)
+    Box(
+        modifier = Modifier
+            .size(36.dp)
+            .clip(shape)
+            .background(bg)
+            .border(1.dp, borderColor, shape)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(markLabel(kind, value), color = fg, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+    }
 }
 
 @Composable
 fun StatusChip(text: String, selected: Boolean, onClick: () -> Unit) {
+    val bg = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent
+    val fg = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+    val borderColor = if (selected) Color.Transparent else MaterialTheme.colorScheme.outlineVariant
     Row(
         modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
-            .border(1.dp, if (selected) Color.Transparent else MaterialTheme.colorScheme.outline, RoundedCornerShape(8.dp))
-            .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
+            .clip(RoundedCornerShape(12.dp))
+            .border(1.dp, borderColor, RoundedCornerShape(12.dp))
+            .background(bg)
             .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 5.dp),
+            .padding(horizontal = 12.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (selected) {
-            Icon(Icons.Filled.Check, null, tint = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.size(14.dp))
+            Icon(Icons.Filled.Check, null, tint = fg, modifier = Modifier.size(14.dp))
             Spacer(Modifier.width(4.dp))
         }
-        Text(
-            text,
-            fontSize = 13.sp,
-            color = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        Text(text, fontSize = 12.5.sp, fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal, color = fg)
     }
 }
 
@@ -395,18 +473,32 @@ fun MarkGroupPanel(
     Column {
         Text(
             label,
-            modifier = Modifier.padding(start = 16.dp, top = 4.dp),
+            modifier = Modifier.padding(start = 20.dp, top = 4.dp, bottom = 4.dp),
             fontSize = 12.sp,
-            color = if (dark) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurfaceVariant
+            color = if (dark) Color(0xFFC9C6C9) else MaterialTheme.colorScheme.onSurfaceVariant
         )
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             options.forEach { (v, text) ->
-                StatusChip(text, selected == v) { onToggle(v) }
+                val isSel = selected == v
+                val bg = if (isSel) MaterialTheme.colorScheme.secondaryContainer
+                    else if (dark) Color(0xFF1E2221) else Color.Transparent
+                val fg = if (isSel) MaterialTheme.colorScheme.onSecondaryContainer
+                    else if (dark) Color(0xFFE5E1E5) else MaterialTheme.colorScheme.onSurfaceVariant
+                val brd = if (isSel) Color.Transparent
+                    else if (dark) Color(0xFF48464A) else MaterialTheme.colorScheme.outlineVariant
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(bg)
+                        .border(1.dp, brd, RoundedCornerShape(12.dp))
+                        .clickable { onToggle(v) }
+                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                ) {
+                    Text(text, fontSize = 12.5.sp, fontWeight = if (isSel) FontWeight.Medium else FontWeight.Normal, color = fg)
+                }
             }
         }
     }
@@ -415,26 +507,24 @@ fun MarkGroupPanel(
 // ---------- 统计卡片 ----------
 
 @Composable
-fun RowScope.StatCard(value: String, label: String, compact: Boolean = false) {
+fun RowScope.StatCard(value: String, label: String, compact: Boolean = false, valueColor: Color? = null) {
     Column(
         modifier = Modifier
             .weight(1f)
-            .clip(RoundedCornerShape(12.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainer)
-            .padding(if (compact) 6.dp else 12.dp),
+            .hwtCardShadow(RoundedCornerShape(20.dp))
+            .clip(RoundedCornerShape(20.dp))
+            .background(LocalHwtColors.current.card)
+            .padding(vertical = if (compact) 12.dp else 14.dp, horizontal = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text(
             value,
-            fontSize = if (compact) 20.sp else 24.sp,
+            fontSize = if (compact) 22.sp else 24.sp,
             fontWeight = FontWeight.SemiBold,
-            lineHeight = if (compact) 26.sp else 30.sp
+            lineHeight = if (compact) 28.sp else 30.sp,
+            color = valueColor ?: MaterialTheme.colorScheme.onSurface
         )
-        Text(
-            label,
-            fontSize = if (compact) 11.sp else 12.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        Text(label, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 3.dp))
     }
 }
 
@@ -449,62 +539,63 @@ fun HwtButton(
     tall: Boolean = false,
     modifier: Modifier = Modifier
 ) {
-    val shape = CircleShape
-    val bg = if (filled) MaterialTheme.colorScheme.primary else Color.Transparent
-    val borderColor = if (filled) Color.Transparent else MaterialTheme.colorScheme.outline
-    val fg = if (filled) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary
+    val shape = RoundedCornerShape(14.dp)
+    val bg = when {
+        !enabled -> if (filled) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else Color.Transparent
+        filled -> MaterialTheme.colorScheme.primary
+        else -> Color.Transparent
+    }
+    val fg = when {
+        !enabled -> MaterialTheme.colorScheme.onSurfaceVariant
+        filled -> MaterialTheme.colorScheme.onPrimary
+        else -> MaterialTheme.colorScheme.primary
+    }
     Box(
         modifier = modifier
             .clip(shape)
-            .background(if (enabled) bg else bg.copy(alpha = 0.38f))
-            .border(1.dp, if (enabled) borderColor else borderColor.copy(alpha = 0.38f), shape)
+            .background(bg)
+            .then(if (filled) Modifier else Modifier.border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f), shape))
             .clickable(enabled = enabled, onClick = onClick)
-            .height(if (tall) 48.dp else 40.dp)
+            .height(if (tall) 48.dp else 42.dp)
             .padding(horizontal = 16.dp),
         contentAlignment = Alignment.Center
     ) {
-        Text(text, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = if (enabled) fg else fg.copy(alpha = 0.38f))
+        Text(text, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = fg)
     }
 }
 
 @Composable
 fun HwtTextButton(text: String, onClick: () -> Unit) {
     Box(
-        modifier = Modifier
-            .clip(CircleShape)
-            .clickable(onClick = onClick)
-            .height(32.dp)
-            .padding(horizontal = 12.dp),
+        modifier = Modifier.clip(CircleShape).clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center
     ) {
-        Text(text, fontSize = 13.sp, color = MaterialTheme.colorScheme.primary)
+        Text(text, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.primary)
     }
 }
 
-// ---------- FAB ----------
+// ---------- FAB（Bettbox：radius 20，card 底色，primary 图标文字） ----------
 
 @Composable
 fun HwtFab(icon: ImageVector, text: String? = null, onClick: () -> Unit) {
-    if (text == null) {
-        FloatingActionButton(
-            onClick = onClick,
-            modifier = Modifier.size(56.dp),
-            shape = RoundedCornerShape(16.dp),
-            containerColor = MaterialTheme.colorScheme.primaryContainer,
-            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-        ) {
-            Icon(icon, null, modifier = Modifier.size(24.dp))
+    val shape = RoundedCornerShape(20.dp)
+    Row(
+        modifier = Modifier
+            .shadow(6.dp, shape, ambientColor = Color(0x14000000), spotColor = Color(0x1F000000))
+            .clip(shape)
+            .background(LocalHwtColors.current.card)
+            .then(Modifier.border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.14f), shape))
+            .clickable(onClick = onClick)
+            .padding(horizontal = if (text == null) 0.dp else 18.dp, vertical = 0.dp)
+            .height(54.dp)
+            .width(if (text == null) 54.dp else Dp.Unspecified),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterHorizontally)
+    ) {
+        Icon(icon, text, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(21.dp))
+        if (text != null) {
+            Text(text, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.primary)
         }
-    } else {
-        ExtendedFloatingActionButton(
-            onClick = onClick,
-            icon = { Icon(icon, null, modifier = Modifier.size(24.dp)) },
-            text = { Text(text, fontSize = 14.sp, fontWeight = FontWeight.Medium) },
-            modifier = Modifier.height(56.dp),
-            shape = RoundedCornerShape(16.dp),
-            containerColor = MaterialTheme.colorScheme.primaryContainer,
-            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-        )
     }
 }
 
@@ -518,15 +609,12 @@ fun EmptyState(icon: ImageVector, title: String, sub: String) {
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Box(
-            modifier = Modifier
-                .size(64.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+            modifier = Modifier.size(60.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh),
             contentAlignment = Alignment.Center
         ) {
             Icon(icon, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(28.dp))
         }
-        Text(title, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+        Text(title, fontSize = 16.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
         Text(sub, fontSize = 13.sp, lineHeight = 20.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
     }
 }
@@ -535,80 +623,85 @@ enum class BannerTone { Info, Ok, Err }
 
 @Composable
 fun Banner(icon: ImageVector, text: String, tone: BannerTone = BannerTone.Info) {
-    val bg = when (tone) {
-        BannerTone.Ok -> OkBannerBg
-        BannerTone.Err -> ErrBannerBg
-        BannerTone.Info -> MaterialTheme.colorScheme.surfaceContainer
-    }
-    val fg = when (tone) {
-        BannerTone.Ok -> OkBannerFg
-        BannerTone.Err -> StMiss
-        BannerTone.Info -> MaterialTheme.colorScheme.onSurfaceVariant
+    val colors = LocalHwtColors.current
+    val (fg, bg) = when (tone) {
+        BannerTone.Ok -> colors.ok to colors.okBg
+        BannerTone.Err -> colors.miss to colors.missBg
+        BannerTone.Info -> MaterialTheme.colorScheme.onSurfaceVariant to LocalHwtColors.current.card
     }
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(bg)
+            .padding(horizontal = LayoutSpacing.Screen, vertical = 6.dp)
+            .then(if (tone == BannerTone.Info) Modifier.hwtCardShadow(RoundedCornerShape(16.dp)) else Modifier)
+            .clip(RoundedCornerShape(16.dp))
+            .background(if (tone == BannerTone.Info) LocalHwtColors.current.card else bg)
             .padding(12.dp),
-        verticalAlignment = Alignment.Top
+        verticalAlignment = Alignment.Top,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Icon(icon, null, tint = fg, modifier = Modifier.size(18.dp))
-        Spacer(Modifier.width(8.dp))
+        Icon(icon, null, tint = if (tone == BannerTone.Info) MaterialTheme.colorScheme.primary else fg, modifier = Modifier.size(16.dp).padding(top = 1.dp))
         Text(text, fontSize = 12.sp, lineHeight = 18.sp, color = fg)
+    }
+}
+
+/** 分组设置项容器（Bettbox SectionContainer） */
+@Composable
+fun SettingsGroup(content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = LayoutSpacing.Screen, vertical = 5.dp)
+            .clip(RoundedCornerShape(22.dp))
+            .background(LocalHwtColors.current.card),
+        content = content
+    )
+}
+
+@Composable
+fun SRow(
+    icon: ImageVector?,
+    title: String,
+    sub: String? = null,
+    onClick: (() -> Unit)? = null,
+    showDivider: Boolean = true,
+    trailing: @Composable (() -> Unit)? = null
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(horizontal = LayoutSpacing.Screen, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        if (icon != null) {
+            Icon(icon, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(21.dp))
+        }
+        Column(Modifier.weight(1f)) {
+            Text(title, fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurface)
+            if (!sub.isNullOrEmpty()) {
+                Text(sub, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp), lineHeight = 16.sp)
+            }
+        }
+        if (trailing != null) trailing()
+    }
+    if (showDivider) {
+        Box(
+            Modifier
+                .padding(start = if (icon != null) 51.dp else 16.dp, end = 16.dp)
+                .fillMaxWidth()
+                .height(0.6.dp)
+                .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+        )
     }
 }
 
 @Composable
 fun NavRow(icon: ImageVector, title: String, sub: String?, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 56.dp)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
-            modifier = Modifier
-                .size(40.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.primaryContainer),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(icon, null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(20.dp))
-        }
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(title, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (sub != null) {
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    sub,
-                    fontSize = 12.sp,
-                    lineHeight = 14.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-        Icon(Icons.Filled.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
-    }
-}
-
-@Composable
-fun RowField(label: String, value: @Composable () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(label, fontSize = 14.sp, modifier = Modifier.weight(1f))
-        value()
-    }
+    SRow(icon = icon, title = title, sub = sub, onClick = onClick, trailing = {
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f), modifier = Modifier.size(18.dp))
+    })
 }
 
 @Composable
@@ -616,97 +709,84 @@ fun SelectPill(text: String, onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .clip(RoundedCornerShape(12.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(text, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.width(8.dp))
-        Icon(Icons.Filled.KeyboardArrowDown, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+        Text(text, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Spacer(Modifier.width(4.dp))
+        Icon(Icons.Filled.KeyboardArrowDown, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
     }
 }
 
 @Composable
 fun HwtSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
-    val w = 52.dp; val h = 32.dp; val knob = 24.dp
+    // Bettbox switchTheme：thumb 无图标，off 轨道 surfaceContainerHighest
+    val w = 44.dp; val h = 26.dp
     Box(
         modifier = Modifier
-            .width(w)
-            .height(h)
-            .clip(CircleShape)
-            .background(if (checked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline)
+            .size(w, h)
+            .clip(RoundedCornerShape(13.dp))
+            .background(if (checked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHighest)
             .clickable { onCheckedChange(!checked) }
     ) {
         Box(
             modifier = Modifier
                 .align(if (checked) Alignment.CenterEnd else Alignment.CenterStart)
-                .padding(horizontal = 4.dp)
-                .size(knob)
+                .padding(horizontal = 3.dp)
+                .size(20.dp)
                 .clip(CircleShape)
-                .background(Color.White)
+                .background(if (checked) MaterialTheme.colorScheme.onPrimary else Color.White)
         )
     }
 }
 
-// ---------- 底部导航 ----------
+// ---------- 底部悬浮胶囊导航（Bettbox GoogleBottomNavBar） ----------
 
 data class NavItem(val key: String, val label: String, val icon: ImageVector)
 
 @Composable
 fun BottomNavBar(items: List<NavItem>, selected: String, onSelect: (String) -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surfaceContainer)
-            .navigationBarsPadding()
-            .height(80.dp)
-            .padding(start = 8.dp, end = 8.dp, top = 12.dp, bottom = 16.dp)
-    ) {
-        items.forEach { item ->
-            val active = item.key == selected
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null
-                    ) { onSelect(item.key) },
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
+    Box(modifier = Modifier.fillMaxWidth().navigationBarsPadding()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 14.dp)
+                .shadow(12.dp, CircleShape, ambientColor = Color(0x14000000), spotColor = Color(0x1A000000))
+                .clip(CircleShape)
+                .background(LocalHwtColors.current.navBar)
+                .height(60.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            items.forEach { item ->
+                val active = item.key == selected
+                val tint = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                 Box(
                     modifier = Modifier
-                        .size(width = 56.dp, height = 32.dp)
+                        .weight(1f)
+                        .fillMaxSize()
+                        .padding(4.dp)
                         .clip(CircleShape)
-                        .background(if (active) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent),
+                        .background(if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else Color.Transparent)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) { onSelect(item.key) },
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        item.icon,
-                        null,
-                        tint = if (active) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(24.dp)
-                    )
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Icon(item.icon, item.label, tint = tint, modifier = Modifier.size(22.dp))
+                        Text(item.label, fontSize = 10.5.sp, fontWeight = FontWeight.Medium, color = tint, lineHeight = 12.sp)
+                    }
                 }
-                Text(
-                    item.label,
-                    fontSize = 12.sp,
-                    lineHeight = 14.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    style = androidx.compose.ui.text.TextStyle(
-                        platformStyle = PlatformTextStyle(includeFontPadding = false)
-                    ),
-                    fontWeight = if (active) FontWeight.Medium else FontWeight.Normal,
-                    color = if (active) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
-                )
             }
         }
     }
 }
 
-// ---------- 输入框 ----------
+// ---------- 输入框（Bettbox _FieldInputBorder：16 圆角填充框） ----------
 
 @Composable
 fun HwtTextField(
@@ -714,25 +794,30 @@ fun HwtTextField(
     onValueChange: (String) -> Unit,
     placeholder: String,
     modifier: Modifier = Modifier,
-    numeric: Boolean = false
+    numeric: Boolean = false,
+    singleLine: Boolean = true
 ) {
+    val shape = RoundedCornerShape(16.dp)
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(4.dp))
-            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(4.dp))
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surfaceContainerLowest)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
             .height(48.dp)
             .padding(horizontal = 16.dp),
         contentAlignment = Alignment.CenterStart
     ) {
         if (value.isEmpty()) {
-            Text(placeholder, fontSize = 16.sp, color = MaterialTheme.colorScheme.outline)
+            Text(placeholder, fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f))
         }
         androidx.compose.foundation.text.BasicTextField(
             value = value,
             onValueChange = onValueChange,
-            textStyle = androidx.compose.ui.text.TextStyle(fontSize = 16.sp, color = MaterialTheme.colorScheme.onSurface),
+            singleLine = singleLine,
+            textStyle = androidx.compose.ui.text.TextStyle(fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurface),
             keyboardOptions = if (numeric) androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number) else androidx.compose.foundation.text.KeyboardOptions.Default,
+            cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),
             modifier = Modifier.fillMaxWidth()
         )
     }
@@ -741,19 +826,24 @@ fun HwtTextField(
 // ---------- Toast ----------
 
 object ToastBus {
-    private val _msg = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
-    val msg: kotlinx.coroutines.flow.StateFlow<String?> = _msg
-    fun show(m: String) { _msg.value = m }
-    fun clear() { _msg.value = null }
+    data class Toast(val id: Long, val message: String)
+    private var nextId = 0L
+    private val _msg = kotlinx.coroutines.flow.MutableStateFlow<Toast?>(null)
+    val msg: kotlinx.coroutines.flow.StateFlow<Toast?> = _msg
+
+    fun show(m: String) { _msg.value = Toast(++nextId, m) }
+    fun clear(id: Long? = null) {
+        if (id == null || _msg.value?.id == id) _msg.value = null
+    }
 }
 
 @Composable
 fun BoxScope.ToastHost() {
-    val msg by ToastBus.msg.collectAsStateCompat()
-    if (msg != null) {
-        LaunchedEffect(msg) {
+    val toast by ToastBus.msg.collectAsStateCompat()
+    if (toast != null) {
+        LaunchedEffect(toast!!.id) {
             delay(1800)
-            ToastBus.clear()
+            ToastBus.clear(toast!!.id)
         }
         Box(
             modifier = Modifier
@@ -761,26 +851,21 @@ fun BoxScope.ToastHost() {
                 .navigationBarsPadding()
                 .padding(16.dp)
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(4.dp))
+                .clip(RoundedCornerShape(14.dp))
                 .background(Color(0xFF322F35))
                 .padding(horizontal = 16.dp, vertical = 12.dp)
         ) {
-            Text(msg ?: "", fontSize = 13.sp, color = Color(0xFFF5EFF7))
+            Text(toast!!.message, fontSize = 13.sp, color = Color(0xFFF5EFF7))
         }
     }
 }
 
 @Composable
-fun <T> StateFlow<T>.collectAsStateCompat(): State<T> {
-    val state = remember(this) { mutableStateOf(value) }
-    LaunchedEffect(this) { this@collectAsStateCompat.collect { state.value = it } }
-    return state
-}
+fun <T> StateFlow<T>.collectAsStateCompat(): State<T> = collectAsStateWithLifecycle()
 
-// ---------- 对话框 ----------
+// ---------- 底部抽屉弹窗（Bettbox BottomSheet 风格替代居中弹窗） ----------
 
 data class DialogOption(val v: String, val label: String)
-
 data class DialogMenuItem(val act: String, val icon: ImageVector, val label: String, val sub: String, val danger: Boolean = false)
 
 sealed interface DialogBody {
@@ -807,108 +892,123 @@ data class DialogConfig(
 @Composable
 fun HwtDialogHost(config: DialogConfig?, onDismiss: () -> Unit) {
     if (config == null) return
-    Dialog(onDismissRequest = onDismiss) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(28.dp))
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                .padding(24.dp)
-                .verticalScroll(rememberScrollState())
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Box(
+            modifier = Modifier.fillMaxSize().clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onDismiss
+            ),
+            contentAlignment = Alignment.BottomCenter
         ) {
-            Text(config.title, fontSize = 18.sp, fontWeight = FontWeight.Normal)
-            Spacer(Modifier.height(12.dp))
-            when (val body = config.body) {
-                is DialogBody.Text -> {
-                    Text(body.text, fontSize = 14.sp, lineHeight = 20.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Spacer(Modifier.height(20.dp))
-                }
-                is DialogBody.Options -> {
-                    body.options.forEach { opt ->
-                        val sel = opt.v == body.value
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable { body.onPick(opt.v); onDismiss() }
-                                .padding(horizontal = 8.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(18.dp)
-                                    .clip(CircleShape)
-                                    .border(
-                                        2.dp,
-                                        if (sel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
-                                        CircleShape
-                                    )
-                                    .background(if (sel) MaterialTheme.colorScheme.primary else Color.Transparent),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                if (sel) Box(Modifier.size(6.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh))
-                            }
-                            Spacer(Modifier.width(12.dp))
-                            Text(opt.label, fontSize = 15.sp)
-                        }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                    .clickable(enabled = false) {}
+                    .navigationBarsPadding()
+                    .padding(horizontal = 16.dp)
+                    .padding(top = 10.dp, bottom = 22.dp)
+                    .verticalScroll(rememberScrollState())
+            ) {
+                Box(
+                    Modifier.width(34.dp).height(4.dp).clip(RoundedCornerShape(2.dp))
+                        .background(MaterialTheme.colorScheme.outlineVariant).align(Alignment.CenterHorizontally)
+                )
+                Spacer(Modifier.height(14.dp))
+                Text(config.title, fontSize = 18.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
+                Spacer(Modifier.height(12.dp))
+                when (val body = config.body) {
+                    is DialogBody.Text -> {
+                        Text(body.text, fontSize = 14.sp, lineHeight = 21.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.height(20.dp))
                     }
-                    Spacer(Modifier.height(16.dp))
-                }
-                is DialogBody.Menu -> {
-                    body.items.forEach { item ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable { body.onPick(item.act) }
-                                .padding(horizontal = 8.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                item.icon,
-                                null,
-                                tint = if (item.danger) StMiss else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(Modifier.width(16.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(item.label, fontSize = 15.sp, color = if (item.danger) StMiss else MaterialTheme.colorScheme.onSurface)
-                                if (item.sub.isNotEmpty()) {
-                                    Spacer(Modifier.height(2.dp))
-                                    Text(item.sub, fontSize = 12.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    is DialogBody.Options -> {
+                        SettingsGroup {
+                            body.options.forEachIndexed { i, opt ->
+                                val sel = opt.v == body.value
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { body.onPick(opt.v); onDismiss() }
+                                        .padding(horizontal = 16.dp, vertical = 13.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        opt.label, fontSize = 15.sp,
+                                        fontWeight = if (sel) FontWeight.Medium else FontWeight.Normal,
+                                        color = if (sel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                    )
+                                    if (sel) Icon(Icons.Filled.Check, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(19.dp))
+                                }
+                                if (i != body.options.lastIndex) {
+                                    Box(Modifier.padding(start = 16.dp).fillMaxWidth().height(0.6.dp).background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)))
                                 }
                             }
                         }
+                        Spacer(Modifier.height(12.dp))
                     }
-                    Spacer(Modifier.height(16.dp))
+                    is DialogBody.Menu -> {
+                        SettingsGroup {
+                            body.items.forEachIndexed { i, item ->
+                                val tint = if (item.danger) LocalHwtColors.current.miss else MaterialTheme.colorScheme.onSurfaceVariant
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().clickable { body.onPick(item.act) }.padding(horizontal = 16.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                                ) {
+                                    Icon(item.icon, null, tint = tint, modifier = Modifier.size(21.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Text(item.label, fontSize = 15.sp, color = if (item.danger) LocalHwtColors.current.miss else MaterialTheme.colorScheme.onSurface)
+                                        if (item.sub.isNotEmpty()) {
+                                            Text(item.sub, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
+                                        }
+                                    }
+                                }
+                                if (i != body.items.lastIndex) {
+                                    Box(Modifier.padding(start = 51.dp).fillMaxWidth().height(0.6.dp).background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)))
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(12.dp))
+                    }
+                    is DialogBody.Input -> {
+                        var text by remember { mutableStateOf(body.value) }
+                        HwtTextField(text, { text = it }, body.placeholder, numeric = body.numeric)
+                        if (body.hint.isNotEmpty()) {
+                            Text(body.hint, fontSize = 12.sp, lineHeight = 17.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, top = 8.dp))
+                        }
+                        Spacer(Modifier.height(18.dp))
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                            HwtButton(config.cancel, onClick = onDismiss, filled = false)
+                            if (config.confirm != null) {
+                                Spacer(Modifier.width(10.dp))
+                                HwtButton(config.confirm, onClick = {
+                                    if (body.onOk(text.trim()) != false) onDismiss()
+                                })
+                            }
+                        }
+                        return@Column
+                    }
                 }
-                is DialogBody.Input -> {
-                    var text by remember { mutableStateOf(body.value) }
-                    HwtTextField(text, { text = it }, body.placeholder, numeric = body.numeric)
-                    if (body.hint.isNotEmpty()) {
-                        Spacer(Modifier.height(4.dp))
-                        Text(body.hint, fontSize = 12.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Spacer(Modifier.height(16.dp))
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                        HwtTextButton(config.cancel) { onDismiss() }
-                        if (config.confirm != null) {
-                            Spacer(Modifier.width(8.dp))
-                            HwtButton(config.confirm, onClick = {
-                                if (body.onOk(text.trim()) != false) onDismiss()
-                            })
+                if (bodyIsConfirmable(config)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                        if (config.cancel.isNotEmpty()) HwtButton(config.cancel, onClick = onDismiss, filled = false)
+                        if (config.confirm != null && config.onConfirm != null) {
+                            Spacer(Modifier.width(10.dp))
+                            HwtButton(config.confirm, onClick = { config.onConfirm.invoke(); onDismiss() })
                         }
                     }
-                    return@Column
-                }
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                HwtTextButton(config.cancel) { onDismiss() }
-                if (config.confirm != null && config.onConfirm != null) {
-                    Spacer(Modifier.width(8.dp))
-                    HwtButton(config.confirm, onClick = { config.onConfirm.invoke(); onDismiss() })
                 }
             }
         }
     }
 }
+
+private fun bodyIsConfirmable(config: DialogConfig): Boolean =
+    config.body is DialogBody.Text || config.body is DialogBody.Input

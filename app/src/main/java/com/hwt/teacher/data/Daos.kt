@@ -35,6 +35,9 @@ interface ClassDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(c: ClassEntity)
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(list: List<ClassEntity>)
+
     @Query("DELETE FROM classes WHERE id = :id")
     suspend fun delete(id: String)
 

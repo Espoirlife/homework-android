@@ -16,11 +16,16 @@ import java.util.zip.ZipOutputStream
 object XlsxUtil {
 
     fun readFirstSheet(input: InputStream): List<List<String>> {
-        val entries = LinkedHashMap<String, ByteArray>()
+        val entries = HashMap<String, ByteArray>()
         ZipInputStream(input.buffered()).use { zip ->
             var entry = zip.nextEntry
             while (entry != null) {
-                if (!entry.isDirectory) {
+                // 只保留解析所需的条目，图片/嵌入文件等大附件不读入内存
+                if (!entry.isDirectory && (entry.name.startsWith("xl/worksheets/") ||
+                        entry.name == "xl/sharedStrings.xml" ||
+                        entry.name == "xl/workbook.xml" ||
+                        entry.name == "xl/_rels/workbook.xml.rels")
+                ) {
                     entries[entry.name] = zip.readBytes()
                 }
                 zip.closeEntry()
@@ -88,9 +93,9 @@ object XlsxUtil {
         return when {
             target == null -> null
             else -> {
-                val t = target.replace('\\', '/')
+                val t = target.replace('\\', '/').trim()
                 when {
-                    t.startsWith("/") -> "xl" + t.removePrefix("/xl").removePrefix("/")
+                    t.startsWith("/") -> t.removePrefix("/").let { if (it.startsWith("xl/")) it else "xl/$it" }
                     t.startsWith("xl/") -> t
                     t.startsWith("worksheets/") -> "xl/$t"
                     else -> "xl/$t"

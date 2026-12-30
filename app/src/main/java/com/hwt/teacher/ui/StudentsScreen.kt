@@ -1,7 +1,9 @@
 package com.hwt.teacher.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -12,10 +14,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -40,8 +42,9 @@ import kotlinx.coroutines.launch
 @Composable
 fun StudentsScreen(nav: NavHostController, vm: StudentsViewModel = hiltViewModel()) {
     val classEntity by vm.classEntity.collectAsStateCompat()
-    val students by vm.students.collectAsStateCompat()
-    val ready by vm.ready.collectAsStateCompat()
+    val studentsOrNull by vm.students.collectAsStateCompat()
+    val students = studentsOrNull.orEmpty()
+    val ready = studentsOrNull != null
 
     var dialog by remember { mutableStateOf<DialogConfig?>(null) }
     val scope = rememberCoroutineScope()
@@ -102,7 +105,7 @@ fun StudentsScreen(nav: NavHostController, vm: StudentsViewModel = hiltViewModel
         )
     }
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         AppTopBar(classEntity?.name ?: "学生名单", onBack = { nav.popBackStack() })
         if (!ready) {
             Box(Modifier.fillMaxSize())
@@ -129,7 +132,7 @@ fun StudentsScreen(nav: NavHostController, vm: StudentsViewModel = hiltViewModel
                 item {
                     Row(
                         Modifier.fillMaxWidth().padding(LayoutSpacing.Screen),
-                        horizontalArrangement = Arrangement.spacedBy(LayoutSpacing.ButtonGap)
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         HwtButton("Excel 导入", onClick = { nav.navigate("wizard") }, filled = false, modifier = Modifier.weight(1f))
                         HwtButton("添加学生", onClick = {

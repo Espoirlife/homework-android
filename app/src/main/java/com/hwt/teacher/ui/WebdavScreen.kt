@@ -17,15 +17,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -38,7 +37,7 @@ import com.hwt.teacher.ui.components.HwtButton
 import com.hwt.teacher.ui.components.HwtDialogHost
 import com.hwt.teacher.ui.components.HwtSwitch
 import com.hwt.teacher.ui.components.HwtTextField
-import com.hwt.teacher.ui.components.RowField
+import com.hwt.teacher.ui.components.SRow
 import com.hwt.teacher.ui.components.collectAsStateCompat
 import com.hwt.teacher.vm.SettingsViewModel
 
@@ -69,11 +68,11 @@ fun WebdavScreen(nav: NavHostController, vm: SettingsViewModel = hiltViewModel()
         if (!enabled) vm.toggleWebdav(false)
     }
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         AppTopBar("WebDAV 配置", onBack = { nav.popBackStack() })
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-            RowField("启用 WebDAV 同步") {
-                HwtSwitch(enabled) { toggleEnabled() }
+            com.hwt.teacher.ui.components.SettingsGroup {
+                SRow(icon = AppIcons.Cloud, title = "启用 WebDAV 同步", sub = if (enabled) "已开启，保存后生效" else "关闭时不会上传任何数据", showDivider = false, trailing = { HwtSwitch(enabled) { toggleEnabled() } })
             }
             if (!enabled) {
                 Text(
@@ -111,9 +110,9 @@ fun WebdavScreen(nav: NavHostController, vm: SettingsViewModel = hiltViewModel()
                             else androidx.compose.ui.text.input.PasswordVisualTransformation(),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(4.dp))
+                                .clip(RoundedCornerShape(16.dp))
                                 .background(MaterialTheme.colorScheme.surface)
-                                .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(4.dp))
+                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp))
                                 .padding(horizontal = 16.dp, vertical = 14.dp)
                         )
                     }

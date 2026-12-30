@@ -4,15 +4,20 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.hwt.teacher.data.Completion
-import com.hwt.teacher.data.Correction
-import com.hwt.teacher.data.Grade
 import com.hwt.teacher.data.HomeworkRepository
 import com.hwt.teacher.data.Marks
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
+
+/** 扫码提示事件：带自增序号，保证连续扫到同一学生时界面也能刷新提示。 */
+data class ScanFeedback(val text: String, val seq: Long)
 
 @HiltViewModel
 class ScanViewModel @Inject constructor(
@@ -31,26 +36,16 @@ class ScanViewModel @Inject constructor(
     )
     val scanPick: StateFlow<Map<String, String?>> = _scanPick
 
-    private val _scanSummary = MutableStateFlow("")
-    val scanSummary: StateFlow<String> = _scanSummary
+    val scanSummary: StateFlow<String> = _scanPick
+        .map(EntryViewModel::summarizePick)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, Completion.label(Completion.DONE))
 
-    private val _lastMessage = MutableStateFlow<String?>(null)
-    val lastMessage: StateFlow<String?> = _lastMessage
+    private val _lastMessage = MutableStateFlow<ScanFeedback?>(null)
+    val lastMessage: StateFlow<ScanFeedback?> = _lastMessage
+    private val feedbackSeq = AtomicLong(0L)
 
-    private var lastRaw: String? = null
-    private var lastAt = 0L
-
-    init {
-        viewModelScope.launch {
-            _scanPick.collect { pick ->
-                val parts = mutableListOf<String>()
-                if (pick[Marks.GROUP_COMPLETION] != null) parts.add(Completion.label(pick[Marks.GROUP_COMPLETION]))
-                if (pick[Marks.GROUP_CORRECTION] != null) parts.add(Correction.label(pick[Marks.GROUP_CORRECTION]))
-                if (pick[Marks.GROUP_GRADE] != null) parts.add(Grade.label(pick[Marks.GROUP_GRADE]))
-                _scanSummary.value = parts.joinToString(" · ")
-            }
-        }
-    }
+    // 按原始二维码文本分别记录上次处理时间：既挡住同一贴纸被连续帧重复识别，又不会因轮流扫 A/B 两人互相顶掉去重
+    private val lastSeen = HashMap<String, Long>()
 
     fun toggleScanPick(group: String, value: String) {
         val cur = _scanPick.value
@@ -60,24 +55,39 @@ class ScanViewModel @Inject constructor(
     /** 相同内容 1.5s 内去重（FR-7.5）。 */
     fun onScan(raw: String) {
         val now = System.currentTimeMillis()
-        if (raw == lastRaw && now - lastAt < 1500) return
-        lastRaw = raw
-        lastAt = now
+        synchronized(lastSeen) {
+            val prev = lastSeen[raw]
+            if (prev != null && now - prev < 1500L) return
+            lastSeen[raw] = now
+            if (lastSeen.size > 256) {
+                lastSeen.entries.removeAll { now - it.value >= 1500L }
+            }
+        }
+        val patch = EntryViewModel.buildPatch(_scanPick.value)
+        if (patch.isEmpty()) {
+            emit("请先选择要标记的状态")
+            return
+        }
         viewModelScope.launch {
             when (val res = repo.resolveScan(assignmentId, raw)) {
                 is HomeworkRepository.ScanResolution.Student -> {
-                    val patch = EntryViewModel.buildPatch(_scanPick.value)
-                    if (patch.isEmpty()) {
-                        _lastMessage.value = "请先选择要标记的状态"
-                        return@launch
-                    }
                     repo.writeRecord(assignmentId, res.studentId, patch)
-                    _lastMessage.value = "已记录：${res.name} · ${_scanSummary.value}"
+                    emit("已记录：${res.name} · ${summarizePatch(patch)}")
                 }
-                is HomeworkRepository.ScanResolution.NotOurs -> _lastMessage.value = "不是本应用二维码"
-                is HomeworkRepository.ScanResolution.WrongClass -> _lastMessage.value = "非本班二维码"
-                is HomeworkRepository.ScanResolution.NotFound -> _lastMessage.value = "未找到该学生"
+                is HomeworkRepository.ScanResolution.NotOurs -> emit("不是本应用二维码")
+                is HomeworkRepository.ScanResolution.WrongClass -> emit("非本班二维码")
+                is HomeworkRepository.ScanResolution.NotFound -> emit("未找到该学生")
             }
         }
     }
+
+    private fun emit(msg: String) {
+        _lastMessage.value = ScanFeedback(msg, feedbackSeq.incrementAndGet())
+    }
+
+    private fun summarizePatch(patch: Map<String, String>): String = buildList {
+        patch[Marks.GROUP_COMPLETION]?.let { add(Completion.label(it)) }
+        patch[Marks.GROUP_CORRECTION]?.let { add(com.hwt.teacher.data.Correction.label(it)) }
+        patch[Marks.GROUP_GRADE]?.let { add(com.hwt.teacher.data.Grade.label(it)) }
+    }.joinToString(" · ")
 }

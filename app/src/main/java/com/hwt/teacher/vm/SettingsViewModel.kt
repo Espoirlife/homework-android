@@ -10,6 +10,7 @@ import com.hwt.teacher.util.CloudFile
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -20,8 +21,9 @@ class SettingsViewModel @Inject constructor(
     private val uploader: BackupUploader
 ) : ViewModel() {
 
-    val settings: StateFlow<SettingsEntity> =
-        repo.settingsFlow.stateIn(viewModelScope, SharingStarted.Eagerly, SettingsEntity())
+    val settings: StateFlow<SettingsEntity> = repo.settingsState
+        .map { it ?: SettingsEntity() }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, repo.settingsState.value ?: SettingsEntity())
 
     fun updateDefaults(completion: String, correction: String) {
         viewModelScope.launch { repo.updateDefaults(completion, correction) }
@@ -37,7 +39,8 @@ class SettingsViewModel @Inject constructor(
 
     fun testConnection(url: String, username: String, password: String) {
         viewModelScope.launch {
-            repo.saveWebdavConfig(true, url, username, password)
+            // 只保存连接参数，不擅自把「启用 WebDAV」开关打开
+            repo.saveWebdavConfig(settings.value.webdavEnabled, url, username, password)
             val err = uploader.testConnection()
             ToastBus.show(err ?: "连接正常")
         }
@@ -84,16 +87,41 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
-    fun exportBackup(): String = com.hwt.teacher.util.DateUtil.backupName()
-
     suspend fun webdavPassword(): String = repo.webdavPassword()
-
-    suspend fun buildBackupJson(): String = repo.exportBackup()
 
     fun importBackup(json: String) {
         viewModelScope.launch {
             val ok = repo.importBackup(json)
             ToastBus.show(if (ok) "已恢复" else "备份文件格式不正确")
+        }
+    }
+
+    /** 在 IO 线程读取文件内容并恢复备份，避免大备份在 UI 线程读取/解析卡顿。 */
+    fun importBackupFrom(openStream: () -> java.io.InputStream?) {
+        viewModelScope.launch {
+            val text = runCatching {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    openStream()?.bufferedReader()?.use { it.readText() }
+                }
+            }.getOrNull()
+            if (text == null) {
+                ToastBus.show("无法读取备份文件")
+                return@launch
+            }
+            val ok = repo.importBackup(text)
+            ToastBus.show(if (ok) "已恢复" else "备份文件格式不正确")
+        }
+    }
+
+    fun exportBackupTo(openStream: () -> java.io.OutputStream?) {
+        viewModelScope.launch {
+            val json = repo.exportBackup()
+            val ok = runCatching {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    openStream()?.use { it.write(json.toByteArray(Charsets.UTF_8)) } != null
+                }
+            }.getOrDefault(false)
+            ToastBus.show(if (ok) "备份已导出" else "导出失败，请重试")
         }
     }
 }

@@ -8,6 +8,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -21,18 +22,14 @@ class HomeworkViewModel @Inject constructor(
     private val repo: HomeworkRepository
 ) : ViewModel() {
 
-    private val rowsOrNull: StateFlow<List<AssignmentRowView>?> =
-        repo.settingsFlow.flatMapLatest { s ->
-            if (s.currentClassId == null) flowOf(emptyList()) else repo.assignmentRows(s.currentClassId)
-        }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
-
-    val rows: StateFlow<List<AssignmentRowView>> =
-        rowsOrNull.map { it ?: emptyList() }
-            .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
-
-    val ready: StateFlow<Boolean> =
-        rowsOrNull.map { it != null }
-            .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+    /** null 表示尚未读出；currentClassId 不变时不因设置里其他字段变动而重查数据库。 */
+    val rows: StateFlow<List<AssignmentRowView>?> =
+        repo.settingsState
+            .map { it?.currentClassId }
+            .distinctUntilChanged()
+            .flatMapLatest { classId ->
+                if (classId == null) flowOf(emptyList()) else repo.assignmentRows(classId)
+            }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     fun createAssignment(classId: String, title: String, onCreated: (String) -> Unit) {
         viewModelScope.launch {

@@ -17,15 +17,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -45,12 +45,13 @@ import com.hwt.teacher.ui.components.HwtButton
 import com.hwt.teacher.ui.components.HwtDialogHost
 import com.hwt.teacher.ui.components.HwtDivider
 import com.hwt.teacher.ui.components.NavRow
-import com.hwt.teacher.ui.components.RowField
 import com.hwt.teacher.ui.components.SectionTitle
+import com.hwt.teacher.ui.components.SRow
+import com.hwt.teacher.ui.components.SettingsGroup
+import com.hwt.teacher.ui.components.HwtCard
 import com.hwt.teacher.ui.components.StatCard
 import com.hwt.teacher.ui.components.collectAsStateCompat
-import com.hwt.teacher.ui.theme.ErrBannerBg
-import com.hwt.teacher.ui.theme.StMiss
+import com.hwt.teacher.ui.theme.LocalHwtColors
 import com.hwt.teacher.vm.AppViewModel
 import com.hwt.teacher.vm.WizardViewModel
 
@@ -59,6 +60,15 @@ fun WizardScreen(nav: NavHostController, vm: WizardViewModel = hiltViewModel(), 
     val context = LocalContext.current
     val state by vm.state.collectAsStateCompat()
     val currentClass by appVm.currentClass.collectAsStateCompat()
+    val allClasses by appVm.classes.collectAsStateCompat()
+    val targetClassId = state.targetClassId ?: currentClass?.id
+    val targetClassName = allClasses.firstOrNull { it.id == targetClassId }?.name ?: currentClass?.name
+
+    LaunchedEffect(currentClass?.id) {
+        if (state.targetClassId == null && currentClass != null) {
+            vm.setTargetClass(currentClass!!.id)
+        }
+    }
 
     var dialog by remember { mutableStateOf<DialogConfig?>(null) }
 
@@ -82,16 +92,16 @@ fun WizardScreen(nav: NavHostController, vm: WizardViewModel = hiltViewModel(), 
             when (state.step) {
                 1 -> {
                     SectionTitle("选择名单文件")
-                    NavRow(AppIcons.Folder, state.fileName ?: "从文件选择器选取", if (state.fileName != null) "${state.rows.size} 行 · ${state.cols.size} 列" else "支持 .xlsx / .xls，只读取第一个工作表") {
+                    NavRow(AppIcons.Folder, state.fileName ?: "从文件选择器选取", if (state.fileName != null) "${state.rows.size} 行 · ${state.cols.size} 列" else "支持 .xlsx，只读取第一个工作表") {
                         fileLauncher.launch(arrayOf("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "application/vnd.ms-excel", "*/*"))
                     }
                     Banner(
                         AppIcons.Info,
                         "名单只需一列姓名即可。表头写「姓名」和「备注」时能自动识别。"
                     )
-                    if (currentClass != null) {
+                    if (targetClassName != null) {
                         Text(
-                            "导入到：${currentClass?.name}",
+                            "导入到：$targetClassName",
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                             fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -138,8 +148,10 @@ fun WizardScreen(nav: NavHostController, vm: WizardViewModel = hiltViewModel(), 
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    RowField("学号编号") {
-                        Text("按当前班规则续号", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface)
+                    SettingsGroup {
+                        SRow(icon = null, title = "学号编号", showDivider = false, trailing = {
+                        Text("按当前班规则续号", fontSize = 13.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    })
                     }
                     Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         HwtButton("上一步", onClick = { vm.prev() }, filled = false, modifier = Modifier.weight(1f))
@@ -184,12 +196,11 @@ fun WizardScreen(nav: NavHostController, vm: WizardViewModel = hiltViewModel(), 
                     Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         HwtButton("上一步", onClick = { vm.prev() }, filled = false, modifier = Modifier.weight(1f))
                         HwtButton("导入 $ok 人", onClick = {
-                            val c = currentClass
-                            if (c != null) {
-                                vm.commit(c.id)
-                                nav.popBackStack()
+                            val cid = targetClassId
+                            if (cid != null) {
+                                vm.commit(cid) { ok -> if (ok) nav.popBackStack() }
                             }
-                        }, filled = true, modifier = Modifier.weight(1f))
+                        }, enabled = ok > 0, filled = true, modifier = Modifier.weight(1f))
                     }
                 }
             }
@@ -257,12 +268,12 @@ private fun Stepper(step: Int) {
 @Composable
 private fun RoleBadge(text: String, hit: Boolean = true, danger: Boolean = false) {
     val bg = when {
-        danger -> ErrBannerBg
+        danger -> LocalHwtColors.current.missBg
         hit -> MaterialTheme.colorScheme.secondaryContainer
         else -> MaterialTheme.colorScheme.surfaceContainerHigh
     }
     val fg = when {
-        danger -> StMiss
+        danger -> LocalHwtColors.current.miss
         hit -> MaterialTheme.colorScheme.onSecondaryContainer
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }

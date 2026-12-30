@@ -6,9 +6,11 @@ import com.hwt.teacher.data.HomeworkRepository
 import com.hwt.teacher.ui.components.ToastBus
 import com.hwt.teacher.util.XlsxUtil
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.InputStream
 import javax.inject.Inject
 
@@ -18,6 +20,7 @@ data class WizardRow(val name: String, val note: String, val reason: String)
 
 data class WizardState(
     val step: Int = 1,
+    val targetClassId: String? = null,
     val fileName: String? = null,
     val cols: List<WizardCol> = emptyList(),
     val rows: List<Pair<String, String>> = emptyList(),
@@ -42,24 +45,32 @@ class WizardViewModel @Inject constructor(
 
     private fun norm(s: String) = s.lowercase().replace(" ", "")
 
-    /** 读取第一个工作表；自动识别姓名/备注列。 */
+    /** 读取第一个工作表（在 IO 线程解析，避免大名单阻塞主线程）；自动识别姓名/备注列。 */
     fun loadSheet(fileName: String, input: InputStream) {
         viewModelScope.launch {
             try {
                 val lower = fileName.lowercase()
                 if (lower.endsWith(".xls") && !lower.endsWith(".xlsx")) {
                     ToastBus.show("暂不支持旧版 .xls，请用 WPS/Excel 另存为 .xlsx 再导入")
+                    input.close()
                     return@launch
                 }
-                val sheet = XlsxUtil.readFirstSheet(input)
-                if (sheet.isEmpty()) {
+                val parsed = withContext(Dispatchers.IO) {
+                    try {
+                        XlsxUtil.readFirstSheet(input)
+                    } finally {
+                        input.close()
+                    }
+                }
+                if (parsed.isEmpty()) {
                     ToastBus.show("未能读取表格内容，请确认是有效的 .xlsx 文件")
                     return@launch
                 }
-                val header = sheet.first().map { it.trim() }
-                val dataRows = sheet.drop(1).filter { row -> row.any { it.isNotBlank() } }
+                val (headerRowIdx, headerRow) = findHeaderRow(parsed)
+                val header = headerRow.map { it.trim() }
+                val dataRows = parsed.drop(headerRowIdx + 1).filter { row -> row.any { it.isNotBlank() } }
                 if (dataRows.isEmpty()) {
-                    ToastBus.show("表格中没有数据行（第一行会被当作表头）")
+                    ToastBus.show("表格中没有数据行（表头行下方没有内容）")
                     return@launch
                 }
                 var nameIdx = -1
@@ -92,6 +103,24 @@ class WizardViewModel @Inject constructor(
                 ToastBus.show("读取失败：${e.message ?: "文件无法解析"}")
             }
         }
+    }
+
+    /**
+     * 定位表头行：前 6 行里若有一行出现已知「姓名」表头关键词则取该行（兼容第 1 行为合并标题的导出登记表），
+     * 否则退回第一个非空行。
+     */
+    private fun findHeaderRow(sheet: List<List<String>>): Pair<Int, List<String>> {
+        val firstNonEmpty = sheet.indexOfFirst { r -> r.any { it.isNotBlank() } }
+        val limit = minOf(sheet.size, 6)
+        for (i in 0 until limit) {
+            val cells = sheet[i].map { norm(it) }
+            if (cells.isEmpty() || cells.all { it.isEmpty() }) continue
+            if (cells.any { k -> NAME_KEYS.any { norm(it) == k } && k.isNotEmpty() }) {
+                return i to sheet[i]
+            }
+        }
+        val idx = if (firstNonEmpty >= 0) firstNonEmpty else 0
+        return idx to (sheet.getOrElse(idx) { emptyList() })
     }
 
     private fun roleOf(i: Int, nameIdx: Int, noteIdx: Int): String = when (i) {
@@ -148,7 +177,8 @@ class WizardViewModel @Inject constructor(
     }
 
     private suspend fun buildPreview(s: WizardState): List<WizardRow> {
-        val classId = repo.currentClassId() ?: return emptyList()
+        // 使用向导所属班级（由进入页传入），而不是全局当前班级
+        val classId = s.targetClassId ?: repo.currentClassId() ?: return emptyList()
         val existNames = repo.snapshotStudents(classId).map { it.name }.toSet()
         val seen = mutableSetOf<String>()
         return s.rows.map { (name, note) ->
@@ -163,17 +193,26 @@ class WizardViewModel @Inject constructor(
         }
     }
 
-    fun commit(classId: String) {
+    fun setTargetClass(classId: String) {
+        val s = _state.value
+        // 仅在首次设置目标班级时记录；用户从该班名单页进入，不会受中途切换当前班级影响
+        if (s.targetClassId == null) _state.value = s.copy(targetClassId = classId)
+    }
+
+    /** 导入完成后回调 onDone（成功返回 true），由调用方决定是否关闭页面。 */
+    fun commit(classId: String, onDone: (Boolean) -> Unit = {}) {
         val s = _state.value
         val ok = s.preview.filter { it.reason.isEmpty() }
         if (ok.isEmpty()) {
             ToastBus.show("没有可导入的学生")
+            onDone(false)
             return
         }
         viewModelScope.launch {
             val n = repo.importStudents(classId, ok.map { it.name to it.note })
-            ToastBus.show("已导入 $n 人")
-            _state.value = WizardState()
+            ToastBus.show(if (n > 0) "已导入 $n 人" else "没有可导入的学生")
+            if (n > 0) _state.value = WizardState()
+            onDone(n > 0)
         }
     }
 }

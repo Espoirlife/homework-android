@@ -18,8 +18,12 @@ object ShareUtil {
         val dir = File(context.cacheDir, "exports").apply {
             if (!exists()) mkdirs()
         }
-        dir.listFiles()?.forEach { it.delete() }
+        // 只清理超过一天的缓存导出，避免误删刚分享出去、目标应用尚未读取完的文件
+        val cutoff = System.currentTimeMillis() - 24 * 60 * 60 * 1000L
+        dir.listFiles()?.forEach { if (it.lastModified() < cutoff) it.delete() }
         val file = File(dir, sanitize(fileName))
+        // 同名覆盖时更新 mtime，保证后续清理判断准确
+        if (file.exists()) file.setLastModified(System.currentTimeMillis())
         file.writeBytes(bytes)
 
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)

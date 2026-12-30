@@ -2,9 +2,6 @@ package com.hwt.teacher.ui
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,26 +12,26 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Icon
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -57,18 +54,12 @@ import com.hwt.teacher.ui.components.HwtButton
 import com.hwt.teacher.ui.components.HwtDialogHost
 import com.hwt.teacher.ui.components.HwtDivider
 import com.hwt.teacher.ui.components.HwtTabRow
-import com.hwt.teacher.ui.components.RowField
+import com.hwt.teacher.ui.components.HwtCard
 import com.hwt.teacher.ui.components.SectionTitle
-import com.hwt.teacher.ui.components.SelectPill
 import com.hwt.teacher.ui.components.StatCard
 import com.hwt.teacher.ui.components.ToastBus
 import com.hwt.teacher.ui.components.collectAsStateCompat
-import com.hwt.teacher.ui.theme.MdPrimary
-import com.hwt.teacher.ui.theme.StDone
-import com.hwt.teacher.ui.theme.StMiss
-import com.hwt.teacher.ui.theme.StPartial
-import com.hwt.teacher.ui.theme.StNone
-import com.hwt.teacher.ui.theme.StPending
+import com.hwt.teacher.ui.theme.LocalHwtColors
 import com.hwt.teacher.vm.ReportViewModel
 
 @Composable
@@ -121,7 +112,7 @@ fun ReportScreen(
         }
     }
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         AppTopBar("统计报表", actions = {
             currentClass?.let { c ->
                 ClassSelector(c.name) {
@@ -141,50 +132,66 @@ fun ReportScreen(
             listOf("assignment" to "单次作业", "person" to "个人报表"),
             tab
         ) { tab = it }
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 128.dp)) {
             when (tab) {
-                "person" -> PersonReportTab(
-                    students = students,
-                    selected = selectedStudent,
-                    report = personReport,
-                    onPickStudent = { vm.selectStudent(it) },
-                    onExport = {
-                        val p = personReport ?: return@PersonReportTab
-                        launchExport(
-                            "个人-${p.student.student.name}.xlsx",
-                            ReportExporter.personReport(currentClass?.name ?: "", p)
-                        )
-                    },
-                    onSend = {
-                        val p = personReport ?: return@PersonReportTab
-                        launchSend(
-                            "个人-${p.student.student.name}.xlsx",
-                            ReportExporter.personReport(currentClass?.name ?: "", p)
-                        )
-                    }
-                )
-                else -> AssignmentReportTab(
-                    selected = selectedAssignment,
-                    entries = assignmentEntries,
-                    allAssignments = assignments,
-                    onPickAssignment = { vm.selectAssignment(it) },
-                    onExport = {
-                        val sel = selectedAssignment ?: return@AssignmentReportTab
-                        val entries = assignmentEntries ?: emptyList()
-                        launchExport(
-                            "作业-${sel.assignment.title}.xlsx",
-                            ReportExporter.assignmentReport(currentClass, sel, entries)
-                        )
-                    },
-                    onSend = {
-                        val sel = selectedAssignment ?: return@AssignmentReportTab
-                        val entries = assignmentEntries ?: emptyList()
-                        launchSend(
-                            "作业-${sel.assignment.title}.xlsx",
-                            ReportExporter.assignmentReport(currentClass, sel, entries)
+                "person" -> {
+                    val st = students
+                    if (st == null) {
+                        // 学生名单尚未读出，留白等待，避免先闪「没有可统计的数据」
+                        Box(Modifier.fillMaxSize())
+                    } else {
+                        PersonReportTab(
+                            students = st,
+                            selected = selectedStudent,
+                            report = personReport,
+                            onPickStudent = { vm.selectStudent(it) },
+                            onExport = {
+                                val p = personReport ?: return@PersonReportTab
+                                launchExport(
+                                    "个人-${p.student.student.name}.xlsx",
+                                    ReportExporter.personReport(currentClass?.name ?: "", p)
+                                )
+                            },
+                            onSend = {
+                                val p = personReport ?: return@PersonReportTab
+                                launchSend(
+                                    "个人-${p.student.student.name}.xlsx",
+                                    ReportExporter.personReport(currentClass?.name ?: "", p)
+                                )
+                            }
                         )
                     }
-                )
+                }
+                else -> {
+                    val list = assignments
+                    if (list == null) {
+                        // 作业列表尚未读出，留白等待，避免先闪「还没有作业记录」
+                        Box(Modifier.fillMaxSize())
+                    } else {
+                        AssignmentReportTab(
+                            selected = selectedAssignment,
+                            entries = assignmentEntries,
+                            allAssignments = list,
+                            onPickAssignment = { vm.selectAssignment(it) },
+                            onExport = {
+                                val sel = selectedAssignment ?: return@AssignmentReportTab
+                                val entries = assignmentEntries ?: emptyList()
+                                launchExport(
+                                    "作业-${sel.assignment.title}.xlsx",
+                                    ReportExporter.assignmentReport(currentClass, sel, entries)
+                                )
+                            },
+                            onSend = {
+                                val sel = selectedAssignment ?: return@AssignmentReportTab
+                                val entries = assignmentEntries ?: emptyList()
+                                launchSend(
+                                    "作业-${sel.assignment.title}.xlsx",
+                                    ReportExporter.assignmentReport(currentClass, sel, entries)
+                                )
+                            }
+                        )
+                    }
+                }
             }
         }
     }
@@ -204,75 +211,80 @@ private fun AssignmentReportTab(
     onSend: () -> Unit
 ) {
     if (selected == null) {
-        Banner(AppIcons.Info, "还没有作业记录")
+        if (allAssignments.isEmpty()) {
+            Banner(AppIcons.Info, "还没有作业记录")
+        } else {
+            // 作业列表已加载但选中项尚未算出，留白一帧即可
+            Box(Modifier.fillMaxSize())
+        }
         return
     }
-    AnimatedVisibility(visible = entries == null, enter = fadeIn(), exit = fadeOut()) {
+    val rows = entries
+    if (rows == null) {
+        // 明细尚未读出：静态骨架占位（不做淡入淡出，避免加载很快时出现闪动）
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-            Box(Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceContainerLow))
+            Box(Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(20.dp)).background(MaterialTheme.colorScheme.surfaceContainerLow))
             Spacer(Modifier.height(12.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 repeat(4) {
-                    Box(Modifier.weight(1f).height(64.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceContainerLow))
+                    Box(Modifier.weight(1f).height(64.dp).clip(RoundedCornerShape(20.dp)).background(MaterialTheme.colorScheme.surfaceContainerLow))
                 }
             }
             Spacer(Modifier.height(16.dp))
-            Box(Modifier.fillMaxWidth().height(120.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceContainerLow))
+            Box(Modifier.fillMaxWidth().height(120.dp).clip(RoundedCornerShape(20.dp)).background(MaterialTheme.colorScheme.surfaceContainerLow))
         }
+        return
     }
-    AnimatedVisibility(visible = entries != null, enter = fadeIn(), exit = fadeOut()) {
-        val rows = entries ?: return@AnimatedVisibility
-        var dialog by remember { mutableStateOf<DialogConfig?>(null) }
-        val st = selected.stats
-        Column(Modifier.fillMaxWidth()) {
-            RowField("作业") {
-                SelectPill("${selected.assignment.title} · ${DateUtil.monthDaySlash(selected.assignment.assignedDate)}") {
-                    dialog = DialogConfig(
-                        "选择作业",
-                        DialogBody.Options(
-                            allAssignments.map {
-                                DialogOption(it.assignment.id, "${it.assignment.title}（${DateUtil.monthDaySlash(it.assignment.assignedDate)}）")
-                            },
-                            selected.assignment.id,
-                            onPickAssignment
-                        ),
-                        cancel = "关闭"
-                    )
-                }
-            }
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                StatCard("${st.rate}%", "完成率", compact = true)
-                StatCard("${st.done}", "已完成", compact = true)
-                StatCard("${st.partial}", "部分完成", compact = true)
-                StatCard("${st.pending}", "待订正", compact = true)
-            }
-            SectionTitle("完成情况明细")
-            TableHeader(
-                listOf(
-                    Cell("学号", null, dim = true, width = 40.dp),
-                    Cell("姓名", null, dim = true, width = 60.dp),
-                    Cell("完成情况", null, dim = true, center = true, width = 60.dp),
-                    Cell("订正情况", null, dim = true, center = true, width = 76.dp),
-                    Cell("评级", null, dim = true, right = true, width = 28.dp)
-                )
+    var dialog by remember { mutableStateOf<DialogConfig?>(null) }
+    val st = selected.stats
+    val c = LocalHwtColors.current
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+        HwtCard(onClick = {
+            dialog = DialogConfig(
+                "选择作业",
+                DialogBody.Options(
+                    allAssignments.map { DialogOption(it.assignment.id, "${it.assignment.title}（${DateUtil.monthDaySlash(it.assignment.assignedDate)}）") },
+                    selected.assignment.id,
+                    onPickAssignment
+                ),
+                cancel = "关闭"
             )
+        }, contentPadding = 14.dp) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(selected.assignment.title, fontSize = 15.5.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
+                    Text("${DateUtil.monthDay(selected.assignment.assignedDate)} · 共 ${st.total} 人", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 3.dp))
+                }
+                Icon(AppIcons.ChevronRight, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            StatCard("${st.rate}%", "完成率", compact = true, valueColor = c.ok)
+            StatCard("${st.done}", "已完成", compact = true)
+            StatCard("${st.partial}", "部分", compact = true)
+            StatCard("${st.pending}", "待订正", compact = true, valueColor = c.pend)
+        }
+        SectionTitle("完成情况明细", modifier = Modifier.padding(start = 6.dp))
+        HwtCard(contentPadding = 12.dp) {
+            TableHeader(listOf("学号", "姓名", "完成", "订正", "评级"))
             rows.forEach { e ->
                 TableRow(
-                    cells = listOf(
-                        Cell(e.code, null, dim = true, width = 40.dp),
-                        Cell(e.student.name, null, dim = false, width = 60.dp),
-                        Cell(Completion.label(e.completion), colorOfCompletion(e.completion), dim = false, center = true, width = 60.dp),
-                        Cell(Correction.label(e.correction), colorOfCorrection(e.correction), dim = false, center = true, width = 76.dp),
-                        Cell(e.grade, if (e.grade.isEmpty()) StNone else MdPrimary, dim = false, right = true, width = 28.dp)
+                    listOf(
+                        Txt(e.seqTail(), dim = true),
+                        Txt(e.student.name),
+                        StatusTag(Completion.label(e.completion), completionTagStyle(e.completion)),
+                        StatusTag(Correction.label(e.correction), correctionTagStyle(e.correction)),
+                        Txt(e.grade.ifEmpty { "—" }, dim = e.grade.isEmpty())
                     )
                 )
             }
-            Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                HwtButton("发送到…", onClick = onSend, filled = false, modifier = Modifier.weight(1f))
-                HwtButton("导出 Excel", onClick = onExport, filled = true, modifier = Modifier.weight(1f))
-            }
-            HwtDialogHost(dialog) { dialog = null }
         }
+        Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            HwtButton("发送到…", onClick = onSend, filled = false, modifier = Modifier.weight(1f))
+            HwtButton("导出 Excel", onClick = onExport, filled = true, modifier = Modifier.weight(1f))
+        }
+        HwtDialogHost(dialog) { dialog = null }
     }
 }
 
@@ -287,116 +299,114 @@ private fun PersonReportTab(
     onExport: () -> Unit,
     onSend: () -> Unit
 ) {
-    if (students.isEmpty() || selected == null || report == null) {
+    if (students.isEmpty()) {
         Banner(AppIcons.Info, "没有可统计的数据")
         return
     }
+    if (selected == null || report == null) {
+        Box(Modifier.fillMaxSize())
+        return
+    }
     var dialog by remember { mutableStateOf<DialogConfig?>(null) }
-    RowField("学生") {
-        SelectPill("${selected.code} ${selected.student.name}") {
+    val c = LocalHwtColors.current
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+        HwtCard(onClick = {
             dialog = DialogConfig(
                 "选择学生",
-                DialogBody.Options(
-                    students.map { DialogOption(it.student.id, "${it.code} ${it.student.name}") },
-                    selected.student.id,
-                    onPickStudent
-                ),
+                DialogBody.Options(students.map { DialogOption(it.student.id, "${it.code} ${it.student.name}") }, selected.student.id, onPickStudent),
                 cancel = "关闭"
             )
+        }, contentPadding = 14.dp) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Column {
+                    Text("${selected.student.name}", fontSize = 15.5.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
+                    Text("学号 ${selected.code}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 3.dp))
+                }
+                Icon(AppIcons.ChevronRight, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+            }
         }
+        Spacer(Modifier.height(10.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            StatCard("${report.rate}%", "个人完成率", valueColor = c.ok)
+            StatCard("${report.doneCount}", "已完成")
+            StatCard("${report.items.size - report.doneCount}", "未完成", valueColor = if (report.items.size - report.doneCount > 0) c.miss else null)
+        }
+        SectionTitle("逐次明细", modifier = Modifier.padding(start = 6.dp))
+        HwtCard(contentPadding = 12.dp) {
+            TableHeader(listOf("作业", "日期", "完成", "订正", "评级"))
+            report.items.forEach { item ->
+                TableRow(
+                    listOf(
+                        Txt(item.assignment.title),
+                        Txt(DateUtil.monthDaySlash(item.assignment.assignedDate), dim = true),
+                        StatusTag(Completion.label(item.completion), completionTagStyle(item.completion)),
+                        StatusTag(Correction.label(item.correction), correctionTagStyle(item.correction)),
+                        Txt(item.grade.ifEmpty { "—" }, dim = item.grade.isEmpty())
+                    )
+                )
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            HwtButton("发送到…", onClick = onSend, filled = false, modifier = Modifier.weight(1f))
+            HwtButton("导出 Excel", onClick = onExport, filled = true, modifier = Modifier.weight(1f))
+        }
+        HwtDialogHost(dialog) { dialog = null }
     }
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        StatCard("${report.rate}%", "个人完成率")
-        StatCard("${report.doneCount}", "已完成")
-        StatCard("${report.items.size - report.doneCount}", "未完成")
+}
+
+private fun EntryRowView.seqTail(): String = student.seq.toString()
+
+@Composable
+private fun completionTagStyle(v: String): Pair<Color, Color> {
+    val c = LocalHwtColors.current
+    return when (v) {
+        Completion.DONE -> c.ok to c.okBg
+        Completion.PARTIAL -> c.part to c.partBg
+        else -> c.miss to c.missBg
     }
-    SectionTitle("逐次明细")
-    TableHeader(
-        listOf(
-            Cell("作业", null, dim = true, width = 100.dp),
-            Cell("日期", null, dim = true, width = 44.dp),
-            Cell("完成情况", null, dim = true, center = true, width = 60.dp),
-            Cell("订正情况", null, dim = true, center = true, width = 76.dp),
-            Cell("评级", null, dim = true, right = true, width = 28.dp)
-        )
-    )
-    report.items.forEach { item ->
-        TableRow(
-            cells = listOf(
-                Cell(item.assignment.title, null, dim = false, width = 100.dp),
-                Cell(DateUtil.monthDaySlash(item.assignment.assignedDate), null, dim = true, width = 44.dp),
-                Cell(Completion.label(item.completion), colorOfCompletion(item.completion), dim = false, center = true, width = 60.dp),
-                Cell(Correction.label(item.correction), colorOfCorrection(item.correction), dim = false, center = true, width = 76.dp),
-                Cell(item.grade, if (item.grade.isEmpty()) StNone else MdPrimary, dim = false, right = true, width = 28.dp)
+}
+
+@Composable
+private fun correctionTagStyle(v: String): Pair<Color, Color> {
+    val c = LocalHwtColors.current
+    return if (v == Correction.FIXED) c.ok to c.okBg else c.pend to c.pendBg
+}
+
+private sealed interface TableCell
+private data class Txt(val text: String, val dim: Boolean = false) : TableCell
+private data class StatusTag(val text: String, val style: Pair<Color, Color>) : TableCell
+
+@Composable
+private fun TableHeader(columns: List<String>) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        columns.forEachIndexed { i, col ->
+            val w = if (i == 0) 0.26f else 0.185f
+            Text(
+                col, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(w), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                textAlign = if (i >= 2) androidx.compose.ui.text.style.TextAlign.Center else androidx.compose.ui.text.style.TextAlign.Start
             )
-        )
-    }
-    Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        HwtButton("发送到…", onClick = onSend, filled = false, modifier = Modifier.weight(1f))
-        HwtButton("导出 Excel", onClick = onExport, filled = true, modifier = Modifier.weight(1f))
-    }
-    HwtDialogHost(dialog) { dialog = null }
-}
-
-// ---------- 表格 ----------
-
-private data class Cell(val text: String, val color: Color?, val dim: Boolean, val center: Boolean = false, val right: Boolean = false, val width: Dp? = null)
-
-private fun cellAlignment(c: Cell): Alignment = when {
-    c.right -> Alignment.CenterEnd
-    c.center -> Alignment.Center
-    else -> Alignment.CenterStart
-}
-
-@Composable
-private fun TableHeader(columns: List<Cell>) {
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        columns.forEachIndexed { i, c ->
-            if (i > 0) Spacer(Modifier.weight(1f))
-            Box(Modifier.width(c.width ?: 0.dp)) {
-                Text(
-                    c.text,
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.align(cellAlignment(c))
-                )
-            }
         }
     }
-    HwtDivider(MaterialTheme.colorScheme.outlineVariant)
+    HwtDivider()
 }
 
 @Composable
-private fun TableRow(cells: List<Cell>) {
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        cells.forEachIndexed { i, c ->
-            if (i > 0) Spacer(Modifier.weight(1f))
-            Box(Modifier.width(c.width ?: 0.dp)) {
-                Text(
-                    c.text,
-                    fontSize = 14.sp,
-                    color = c.color ?: if (c.dim) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.align(cellAlignment(c))
-                )
+private fun TableRow(cells: List<TableCell>) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        cells.forEachIndexed { i, cell ->
+            val w = if (i == 0) 0.26f else 0.185f
+            val align = if (i >= 2) Alignment.Center else Alignment.CenterStart
+            Box(Modifier.weight(w), contentAlignment = align) {
+                when (cell) {
+                    is Txt -> Text(cell.text, fontSize = 12.5.sp, color = if (cell.dim) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    is StatusTag -> Box(
+                        Modifier.clip(RoundedCornerShape(7.dp)).background(cell.style.second).padding(horizontal = 6.dp, vertical = 2.dp)
+                    ) {
+                        Text(cell.text, fontSize = 10.5.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium, color = cell.style.first, maxLines = 1)
+                    }
+                }
             }
         }
     }
 }
-
-private fun colorOfCompletion(v: String?): Color = when (v) {
-    Completion.DONE -> StDone
-    Completion.PARTIAL -> StPartial
-    else -> StMiss
-}
-
-private fun colorOfCorrection(v: String?): Color = if (v == Correction.FIXED) StDone else StPending

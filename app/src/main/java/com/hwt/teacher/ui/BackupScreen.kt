@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -21,10 +20,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -45,16 +43,14 @@ import com.hwt.teacher.ui.components.HwtDivider
 import com.hwt.teacher.ui.components.HwtSwitch
 import com.hwt.teacher.ui.components.HwtTextButton
 import com.hwt.teacher.ui.components.IconButton
-import com.hwt.teacher.ui.components.NavRow
-import com.hwt.teacher.ui.components.RowField
+import com.hwt.teacher.ui.components.SRow
+import com.hwt.teacher.ui.components.SettingsGroup
 import com.hwt.teacher.ui.components.collectAsStateCompat
 import com.hwt.teacher.vm.SettingsViewModel
-import kotlinx.coroutines.launch
 
 @Composable
 fun BackupScreen(nav: NavHostController, vm: SettingsViewModel = hiltViewModel()) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val settings by vm.settings.collectAsStateCompat()
 
     var dialog by remember { mutableStateOf<DialogConfig?>(null) }
@@ -64,10 +60,7 @@ fun BackupScreen(nav: NavHostController, vm: SettingsViewModel = hiltViewModel()
         ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
         if (uri != null) {
-            scope.launch {
-                val json = vm.buildBackupJson()
-                context.contentResolver.openOutputStream(uri)?.use { it.write(json.toByteArray(Charsets.UTF_8)) }
-            }
+            vm.exportBackupTo { context.contentResolver.openOutputStream(uri, "wt") }
         }
     }
 
@@ -75,10 +68,7 @@ fun BackupScreen(nav: NavHostController, vm: SettingsViewModel = hiltViewModel()
         ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
-            scope.launch {
-                val text = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() } ?: ""
-                vm.importBackup(text)
-            }
+            vm.importBackupFrom { context.contentResolver.openInputStream(uri) }
         }
     }
 
@@ -87,14 +77,14 @@ fun BackupScreen(nav: NavHostController, vm: SettingsViewModel = hiltViewModel()
         vm.listCloud { cloudFiles = it }
     }
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         AppTopBar("备份管理", onBack = { nav.popBackStack() }, actions = {
             IconButton(AppIcons.CloudUp, "立即上传") { vm.uploadNow(); refreshCloud() }
         })
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
             GroupTitle("自动备份")
-            RowField("变更后自动上传") {
-                HwtSwitch(settings.autoBackup) { vm.updateAutoBackup(it) }
+            SettingsGroup {
+                SRow(icon = AppIcons.Sync, title = "变更后自动上传", showDivider = false, trailing = { HwtSwitch(settings.autoBackup) { vm.updateAutoBackup(it) } })
             }
             Text(
                 "停止操作 30 秒后合并上传一次，且两次自动上传至少间隔 5 分钟。",
@@ -102,26 +92,26 @@ fun BackupScreen(nav: NavHostController, vm: SettingsViewModel = hiltViewModel()
                 fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            RowField("上次上传") {
-                Text(DateUtil.stamp(settings.lastBackupAt), fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface)
+            SettingsGroup {
+                SRow(icon = AppIcons.Info, title = "上次上传", showDivider = false, trailing = { Text(DateUtil.stamp(settings.lastBackupAt), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) })
             }
             if (settings.webdavLastError != null) {
                 Banner(AppIcons.Info, "最近备份失败：${settings.webdavLastError}", com.hwt.teacher.ui.components.BannerTone.Err)
             }
-            HwtDivider()
             GroupTitle("本地文件")
-            NavRow(AppIcons.CloudUp, "导出备份文件", "选择保存位置后写入 JSON") {
-                exportLauncher.launch(DateUtil.backupName())
+            SettingsGroup {
+                SRow(icon = AppIcons.CloudUp, title = "导出备份文件", sub = "选择保存位置后写入 JSON", onClick = {
+                    exportLauncher.launch(DateUtil.backupName())
+                })
+                SRow(icon = AppIcons.CloudDown, title = "从文件恢复", sub = "校验 format 后覆盖本地数据", showDivider = false, onClick = {
+                    dialog = DialogConfig(
+                        "从文件恢复？",
+                        DialogBody.Text("将校验 format（hwt-backup）与 version，校验通过后覆盖当前本地数据。"),
+                        cancel = "取消", confirm = "选择文件",
+                        onConfirm = { importLauncher.launch(arrayOf("application/json", "*/*")) }
+                    )
+                })
             }
-            NavRow(AppIcons.CloudDown, "从文件恢复", "校验 format 后覆盖本地数据") {
-                dialog = DialogConfig(
-                    "从文件恢复？",
-                    DialogBody.Text("将校验 format（hwt-backup）与 version，校验通过后覆盖当前本地数据。"),
-                    cancel = "取消", confirm = "选择文件",
-                    onConfirm = { importLauncher.launch(arrayOf("application/json", "*/*")) }
-                )
-            }
-            HwtDivider()
             GroupTitle("云端备份")
             if (!settings.webdavEnabled) {
                 Text(

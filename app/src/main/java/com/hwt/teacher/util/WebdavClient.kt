@@ -25,25 +25,24 @@ class WebdavClient(
     private val username: String,
     private val password: String
 ) {
-    private val client = OkHttpClient.Builder()
-        .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(20, TimeUnit.SECONDS)
-        .writeTimeout(20, TimeUnit.SECONDS)
-        .build()
+    private val client: OkHttpClient get() = SHARED_CLIENT
 
     private val baseUrl: String
-        get() = if (baseUrlRaw.endsWith("/")) baseUrlRaw else "$baseUrlRaw/"
+        get() = baseUrlRaw.trim().let { if (it.endsWith("/")) it else "$it/" }
+
+    private fun childUrl(name: String): String =
+        baseUrl + name.split('/').joinToString("/") {
+            java.net.URLEncoder.encode(it, "UTF-8").replace("+", "%20")
+        }
 
     private fun auth(): String = Credentials.basic(username, password)
 
     private fun exec(
         method: String,
         url: String,
-        body: String? = null,
-        contentType: String? = null,
+        rb: okhttp3.RequestBody? = null,
         depth: String? = null
     ): okhttp3.Response {
-        val rb = body?.toRequestBody(contentType?.toMediaType())
         val req = Request.Builder()
             .url(url)
             .header("Authorization", auth())
@@ -58,8 +57,7 @@ class WebdavClient(
     suspend fun testConnection(): String = withContext(Dispatchers.IO) {
         exec(
             "PROPFIND", baseUrl,
-            PROPFIND_RESOURCETYPE,
-            "application/xml",
+            PROPFIND_RESOURCETYPE.toRequestBody("application/xml".toMediaType()),
             depth = "0"
         ).use { resp ->
             when {
@@ -79,28 +77,25 @@ class WebdavClient(
 
     suspend fun upload(name: String, bytes: ByteArray) = withContext(Dispatchers.IO) {
         ensureDir()
-        val url = baseUrl + name
-        exec("PUT", url, String(bytes, Charsets.UTF_8), "application/json").use { resp ->
+        exec("PUT", childUrl(name), bytes.toRequestBody("application/json; charset=utf-8".toMediaType())).use { resp ->
             if (resp.code !in 200..299) throw IOException("上传失败 HTTP ${resp.code}")
         }
     }
 
     suspend fun download(name: String): ByteArray? = withContext(Dispatchers.IO) {
-        val url = baseUrl + name
-        exec("GET", url).use { resp ->
+        exec("GET", childUrl(name)).use { resp ->
             if (resp.code != 200) null else resp.body?.bytes()
         }
     }
 
     suspend fun delete(name: String) = withContext(Dispatchers.IO) {
-        exec("DELETE", baseUrl + name).use { }
+        exec("DELETE", childUrl(name)).use { }
     }
 
     suspend fun list(): List<CloudFile> = withContext(Dispatchers.IO) {
         exec(
             "PROPFIND", baseUrl,
-            PROPFIND_LIST,
-            "application/xml",
+            PROPFIND_LIST.toRequestBody("application/xml".toMediaType()),
             depth = "1"
         ).use { resp ->
             if (resp.code !in 200..299) throw IOException("列表失败 HTTP ${resp.code}")
@@ -114,6 +109,7 @@ class WebdavClient(
         val parser = Xml.newPullParser()
         parser.setInput(xml.reader())
         var href: String? = null
+        var isDir = false
         var size: Long = 0
         var modified: Long = 0
         var inResponse = false
@@ -121,8 +117,14 @@ class WebdavClient(
         while (event != XmlPullParser.END_DOCUMENT) {
             when (event) {
                 XmlPullParser.START_TAG -> when (parser.name) {
-                    "response" -> { inResponse = true; href = null; size = 0; modified = 0 }
-                    "href" -> href = parser.nextText()
+                    "response" -> { inResponse = true; href = null; isDir = false; size = 0; modified = 0 }
+                    "href" -> {
+                        val raw = parser.nextText().trim()
+                        isDir = raw.endsWith("/")
+                        href = raw.trimEnd('/').let {
+                            runCatching { java.net.URLDecoder.decode(it, "UTF-8") }.getOrDefault(it)
+                        }
+                    }
                     "getcontentlength" -> size = parser.nextText().toLongOrNull() ?: 0
                     "getlastmodified" -> {
                         val t = parser.nextText()
@@ -132,7 +134,7 @@ class WebdavClient(
                 XmlPullParser.END_TAG -> if (parser.name == "response" && inResponse) {
                     inResponse = false
                     val name = href?.substringAfterLast('/')?.trim() ?: ""
-                    if (name.endsWith(".json")) {
+                    if (!isDir && name.endsWith(".json")) {
                         out.add(CloudFile(name, size, modified, latest = false))
                     }
                 }
@@ -160,6 +162,15 @@ class WebdavClient(
     }
 
     private companion object {
+        /** 共享连接池与线程池，避免每次上传/测试都新建 OkHttpClient。 */
+        val SHARED_CLIENT: OkHttpClient by lazy {
+            OkHttpClient.Builder()
+                .connectTimeout(10, TimeUnit.SECONDS)
+                .readTimeout(20, TimeUnit.SECONDS)
+                .writeTimeout(20, TimeUnit.SECONDS)
+                .build()
+        }
+
         const val PROPFIND_RESOURCETYPE =
             "<?xml version=\"1.0\" encoding=\"utf-8\"?>" +
                 "<d:propfind xmlns:d=\"DAV:\"><d:prop><d:resourcetype/></d:prop></d:propfind>"
