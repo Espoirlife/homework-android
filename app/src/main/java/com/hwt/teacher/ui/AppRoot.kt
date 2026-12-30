@@ -99,8 +99,28 @@ fun MainNav(appVm: AppViewModel, nav: NavHostController = rememberNavController(
         composable("scan/{assignmentId}") {
             ScanScreen(nav)
         }
-        composable("qr") {
-            InsetScreen { QrPrintScreen(nav) }
+        composable(
+            route = "qr?studentId={studentId}&classId={classId}",
+            arguments = listOf(
+                androidx.navigation.navArgument("studentId") {
+                    type = androidx.navigation.NavType.StringType
+                    nullable = true
+                    defaultValue = null
+                },
+                androidx.navigation.navArgument("classId") {
+                    type = androidx.navigation.NavType.StringType
+                    nullable = true
+                    defaultValue = null
+                }
+            )
+        ) { backStackEntry ->
+            InsetScreen {
+                QrPrintScreen(
+                    nav = nav,
+                    initialStudentId = backStackEntry.arguments?.getString("studentId"),
+                    initialClassId = backStackEntry.arguments?.getString("classId")
+                )
+            }
         }
         composable("webdav") {
             InsetScreen { WebdavScreen(nav) }

@@ -12,7 +12,6 @@ import android.print.PrintAttributes
 import android.print.PrintDocumentAdapter
 import android.print.PrintDocumentInfo
 import android.print.PrintManager
-import com.hwt.teacher.data.ClassEntity
 import com.hwt.teacher.data.StudentView
 import com.hwt.teacher.util.QrCodec
 import com.hwt.teacher.util.QrGenerator
@@ -23,17 +22,20 @@ object QrPrintHelper {
 
     fun print(
         context: Context,
-        cls: ClassEntity,
         students: List<StudentView>,
         perRow: Int,
         marginMm: Int,
         level: String,
-        withNo: Boolean
+        withNo: Boolean,
+        copiesPerStudent: Int = 1
     ) {
+        // 单人补打或多人补打时按份数展开列表；跨班打印时每位学生的班级 ID 在其自身 classId 上
+        val expanded = if (copiesPerStudent > 1) students.flatMap { s -> List(copiesPerStudent) { s } } else students
+        val jobName = if (expanded.size == 1) "贴纸-${expanded.first().student.name}" else "二维码贴纸（${expanded.size} 枚）"
         val pm = context.getSystemService(Context.PRINT_SERVICE) as PrintManager
         val adapter = object : PrintDocumentAdapter() {
             private val perPage = QrSheetLayout.perPage(perRow, marginMm, withNo)
-            private val pageCount = maxOf(1, (students.size + perPage - 1) / perPage)
+            private val pageCount = maxOf(1, (expanded.size + perPage - 1) / perPage)
 
             override fun onLayout(
                 oldAttributes: PrintAttributes?,
@@ -75,7 +77,7 @@ object QrPrintHelper {
                                 p + 1
                             ).create()
                             val page = doc.startPage(pageSize)
-                            drawPage(page.canvas, cls, students, perRow, marginMm, level, withNo, p)
+                            drawPage(page.canvas, expanded, perRow, marginMm, level, withNo, p)
                             doc.finishPage(page)
                         }
                     }
@@ -89,12 +91,11 @@ object QrPrintHelper {
                 }
             }
         }
-        pm.print("二维码贴纸", adapter, null)
+        pm.print(jobName, adapter, null)
     }
 
     private fun drawPage(
         canvas: android.graphics.Canvas,
-        cls: ClassEntity,
         students: List<StudentView>,
         perRow: Int,
         marginMm: Int,
@@ -138,8 +139,9 @@ object QrPrintHelper {
             val top = marginPx + row * (cellH + QrSheetLayout.GAP)
             canvas.drawRect(left, top, left + cellW, top + cellH, cutPaint)
 
+            // 编码使用学生自身所属班级 ID：单班打印结果与之前完全一致，跨班混排也不会串班
             val qr = QrGenerator.generate(
-                QrCodec.encode(cls.id, s.student.id, s.code, s.student.name),
+                QrCodec.encode(s.student.classId, s.student.id, s.code, s.student.name),
                 qrPx,
                 level
             )

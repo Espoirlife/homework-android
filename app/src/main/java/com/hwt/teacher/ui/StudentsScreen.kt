@@ -47,6 +47,7 @@ fun StudentsScreen(nav: NavHostController, vm: StudentsViewModel = hiltViewModel
     val ready = studentsOrNull != null
 
     var dialog by remember { mutableStateOf<DialogConfig?>(null) }
+    var printStudent by remember { mutableStateOf<StudentView?>(null) }
     val scope = rememberCoroutineScope()
 
     fun openStudentMenu(s: StudentView) {
@@ -56,6 +57,7 @@ fun StudentsScreen(nav: NavHostController, vm: StudentsViewModel = hiltViewModel
                 items = listOf(
                     DialogMenuItem("stu-name", AppIcons.Groups, "修改姓名", s.student.name),
                     DialogMenuItem("stu-no", AppIcons.Qr, "修改学号序号", "当前序号 ${s.student.seq}，学号 ${s.code}"),
+                    DialogMenuItem("stu-print", AppIcons.Print, "打印二维码贴纸", "单独为 ${s.student.name} 补打或打备用贴纸"),
                     DialogMenuItem("stu-note", AppIcons.Info, "修改备注", s.student.note.ifEmpty { "暂无备注" }),
                     DialogMenuItem("stu-del", AppIcons.Delete, "删除学生", "会同时删除其全部作业记录", danger = true)
                 ),
@@ -85,6 +87,10 @@ fun StudentsScreen(nav: NavHostController, vm: StudentsViewModel = hiltViewModel
                             },
                             confirm = "确定"
                         )
+                        "stu-print" -> {
+                            printStudent = s
+                            dialog = null
+                        }
                         "stu-note" -> dialog = DialogConfig(
                             "修改备注",
                             DialogBody.Input(s.student.note, "如：组长、需重点关注", "留空即清除备注") {
@@ -152,4 +158,15 @@ fun StudentsScreen(nav: NavHostController, vm: StudentsViewModel = hiltViewModel
     }
 
     HwtDialogHost(dialog) { dialog = null }
+
+    printStudent?.let { target ->
+        StudentStickerPrintSheet(
+            student = target,
+            onDismiss = { printStudent = null },
+            onGoBatch = { stuId ->
+                printStudent = null
+                nav.navigate("qr?studentId=$stuId&classId=${target.student.classId}")
+            }
+        )
+    }
 }
