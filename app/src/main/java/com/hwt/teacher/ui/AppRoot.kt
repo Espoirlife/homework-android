@@ -122,6 +122,9 @@ fun MainNav(appVm: AppViewModel, nav: NavHostController = rememberNavController(
                 )
             }
         }
+        composable("mcp") {
+            InsetScreen { McpScreen(nav) }
+        }
         composable("webdav") {
             InsetScreen { WebdavScreen(nav) }
         }

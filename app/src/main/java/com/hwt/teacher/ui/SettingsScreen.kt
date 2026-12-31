@@ -106,6 +106,12 @@ fun SettingsScreen(nav: NavHostController, vm: SettingsViewModel = hiltViewModel
                 )
             }
 
+            GroupTitle("AI 与自动化")
+            SettingsGroup {
+                SRow(icon = AppIcons.CloudUp, title = "MCP 数据服务", sub = "通过 WebDAV 向电脑提供只读作业快照",
+                    showDivider = false, onClick = { nav.navigate("mcp") })
+            }
+
             GroupTitle("数据管理")
             SettingsGroup {
                 SRow(icon = AppIcons.CloudUp, title = "导出备份文件", sub = "hwt-backup · JSON · 不含 WebDAV 密码", onClick = {

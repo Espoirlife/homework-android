@@ -21,4 +21,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "HomeworkStats"
-include(":app")
+include(":app", ":homework-core", ":mcp-gateway")

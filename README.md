@@ -14,6 +14,22 @@
 - **统计报表**：单次作业 / 个人两个维度；完成率、待订正、未完成名单实时呈现；导出 `.xlsx`（对齐「作业登记表」版式），或经系统分享发送到金山文档、WPS、微信等
 - **备份恢复**：自有格式 JSON 导出 / 导入；WebDAV 自动备份（兼容坚果云、Nextcloud 等），停止操作 30 秒后合并上传，两次自动上传至少间隔 5 分钟；WebDAV 密码经 Android KeyStore 加密存储
 
+## 电脑本地 MCP（第一阶段）
+
+在「设置 → MCP 数据服务」选择授权班级，以独立的 `mcp/` 子目录同步只读快照。默认关闭，默认替换学生姓名。支持 Windows 本地 stdio 客户端，详见 [演示、配置与隐私说明](docs/mcp-guide.md)。不提供实时访问或写入。
+
+在 Windows x64、JDK 17 环境执行以下命令运行模拟测试、生成网关及压缩包：
+
+```powershell
+.\gradlew.bat :mcp-gateway:smokeTest :mcp-gateway:installDist
+```
+
+```powershell
+.\mcp-gateway\package-windows.ps1
+```
+
+公共数据模型与统计逻辑位于 `homework-core`。`mcp-gateway` 为只读网关，发行包位于 `mcp-gateway/build/windows/` 的时间戳子目录。
+
 ## 技术栈
 
 | 层 | 选型 |
@@ -60,7 +76,7 @@ gradlew.bat assembleRelease  # 正式包 → release-apks/hwt-v<版本号>.apk
 | 权限 | 用途 |
 | --- | --- |
 | `CAMERA` | 扫码录入（进入扫码页时运行时申请） |
-| `INTERNET` | 仅用于用户主动配置的 WebDAV 备份 |
+| `INTERNET` | 用于用户主动配置的 WebDAV 备份和可选 MCP 快照同步 |
 
 文件读写经系统 SAF 选择器完成，不申请存储权限；不申请定位、通讯录、通知等任何无关权限。
 

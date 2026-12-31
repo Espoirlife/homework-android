@@ -42,16 +42,6 @@ data class EntryRowView(
     val saved: Boolean
 )
 
-data class AssignmentStats(
-    val total: Int,
-    val done: Int,
-    val miss: Int,
-    val partial: Int,
-    val pending: Int,
-    val counted: Int,
-    val rate: Int
-)
-
 data class AssignmentRowView(val assignment: AssignmentEntity, val stats: AssignmentStats)
 
 data class PersonItem(val assignment: AssignmentEntity, val completion: String, val correction: String, val grade: String)
@@ -190,22 +180,12 @@ class HomeworkRepository(
         settings: SettingsEntity
     ): AssignmentStats {
         val map = records.associateBy { it.studentId }
-        var done = 0; var miss = 0; var partial = 0; var pending = 0; var counted = 0
+        val stats = Statistics()
         students.forEach { s ->
             val r = map[s.id]
-            val completion = r?.completion ?: settings.defaultCompletion
-            val correction = r?.correction ?: settings.defaultCorrection
-            when (completion) {
-                Completion.DONE -> done++
-                Completion.PARTIAL -> partial++
-                else -> miss++
-            }
-            if (Completion.counted(completion)) counted++
-            if (correction == Correction.PENDING) pending++
+            stats.add(r?.completion ?: settings.defaultCompletion, r?.correction ?: settings.defaultCorrection)
         }
-        val total = students.size
-        val rate = if (total == 0) 0 else (counted * 100.0 / total).roundToInt()
-        return AssignmentStats(total, done, miss, partial, pending, counted, rate)
+        return stats.result()
     }
 
     private fun codeOf(cls: ClassEntity, seq: Int): String =

@@ -11,8 +11,11 @@ class HomeworkApplication : Application() {
     @Inject
     lateinit var uploader: BackupUploader
 
+    @Inject lateinit var snapshotSync: com.hwt.teacher.aisync.SnapshotSync
+
     override fun onCreate() {
         super.onCreate()
+        snapshotSync.start()
         uploader.startAutoBackupLoop()
     }
 }
