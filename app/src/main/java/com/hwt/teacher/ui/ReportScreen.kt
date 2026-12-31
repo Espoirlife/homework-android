@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -31,6 +33,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -55,7 +58,6 @@ import com.hwt.teacher.ui.components.HwtDialogHost
 import com.hwt.teacher.ui.components.HwtDivider
 import com.hwt.teacher.ui.components.HwtTabRow
 import com.hwt.teacher.ui.components.HwtCard
-import com.hwt.teacher.ui.components.SectionTitle
 import com.hwt.teacher.ui.components.StatCard
 import com.hwt.teacher.ui.components.ToastBus
 import com.hwt.teacher.ui.components.collectAsStateCompat
@@ -265,11 +267,20 @@ private fun AssignmentReportTab(
             StatCard("${st.partial}", "部分", compact = true)
             StatCard("${st.pending}", "待订正", compact = true, valueColor = c.pend)
         }
-        SectionTitle("完成情况明细", modifier = Modifier.padding(start = 6.dp))
+        Spacer(Modifier.height(14.dp))
         HwtCard(contentPadding = 12.dp) {
-            TableHeader(listOf("学号", "姓名", "完成", "订正", "评级"))
-            rows.forEach { e ->
+            // 固定槽宽 + SpaceBetween：列与列之间平分剩余空间，4 个间距完全相等
+            val cols = listOf(
+                TableCol("学号", 32.dp),
+                TableCol("姓名", 58.dp),
+                TableCol("完成", 50.dp),
+                TableCol("订正", 68.dp),
+                TableCol("评级", 28.dp)
+            )
+            TableHeader(cols)
+            rows.forEachIndexed { idx, e ->
                 TableRow(
+                    cols,
                     listOf(
                         Txt(e.seqTail(), dim = true),
                         Txt(e.student.name),
@@ -278,6 +289,7 @@ private fun AssignmentReportTab(
                         Txt(e.grade.ifEmpty { "—" }, dim = e.grade.isEmpty())
                     )
                 )
+                if (idx != rows.lastIndex) HwtDivider()
             }
         }
         Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -331,11 +343,19 @@ private fun PersonReportTab(
             StatCard("${report.doneCount}", "已完成")
             StatCard("${report.items.size - report.doneCount}", "未完成", valueColor = if (report.items.size - report.doneCount > 0) c.miss else null)
         }
-        SectionTitle("逐次明细", modifier = Modifier.padding(start = 6.dp))
+        Spacer(Modifier.height(14.dp))
         HwtCard(contentPadding = 12.dp) {
-            TableHeader(listOf("作业", "日期", "完成", "订正", "评级"))
-            report.items.forEach { item ->
+            val cols = listOf(
+                TableCol("作业", 82.dp, TextAlign.Start),
+                TableCol("日期", 50.dp),
+                TableCol("完成", 50.dp),
+                TableCol("订正", 68.dp),
+                TableCol("评级", 26.dp)
+            )
+            TableHeader(cols)
+            report.items.forEachIndexed { idx, item ->
                 TableRow(
+                    cols,
                     listOf(
                         Txt(item.assignment.title),
                         Txt(DateUtil.monthDaySlash(item.assignment.assignedDate), dim = true),
@@ -344,6 +364,7 @@ private fun PersonReportTab(
                         Txt(item.grade.ifEmpty { "—" }, dim = item.grade.isEmpty())
                     )
                 )
+                if (idx != report.items.lastIndex) HwtDivider()
             }
         }
         Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -376,34 +397,55 @@ private sealed interface TableCell
 private data class Txt(val text: String, val dim: Boolean = false) : TableCell
 private data class StatusTag(val text: String, val style: Pair<Color, Color>) : TableCell
 
+private data class TableCol(val label: String, val width: Dp, val align: TextAlign = TextAlign.Center)
+
 @Composable
-private fun TableHeader(columns: List<String>) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        columns.forEachIndexed { i, col ->
-            val w = if (i == 0) 0.26f else 0.185f
-            Text(
-                col, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.weight(w), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                textAlign = if (i >= 2) androidx.compose.ui.text.style.TextAlign.Center else androidx.compose.ui.text.style.TextAlign.Start
-            )
+private fun TableHeader(cols: List<TableCol>) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        cols.forEach { col ->
+            Box(Modifier.width(col.width), contentAlignment = if (col.align == TextAlign.Start) Alignment.CenterStart else Alignment.Center) {
+                Text(
+                    col.label, fontSize = 12.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1, softWrap = false, overflow = TextOverflow.Clip,
+                    textAlign = col.align
+                )
+            }
         }
     }
     HwtDivider()
+    Spacer(Modifier.height(2.dp))
 }
 
 @Composable
-private fun TableRow(cells: List<TableCell>) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+private fun TableRow(cols: List<TableCol>, cells: List<TableCell>) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
         cells.forEachIndexed { i, cell ->
-            val w = if (i == 0) 0.26f else 0.185f
-            val align = if (i >= 2) Alignment.Center else Alignment.CenterStart
-            Box(Modifier.weight(w), contentAlignment = align) {
+            val col = cols[i]
+            Box(
+                Modifier.width(col.width),
+                contentAlignment = if (col.align == TextAlign.Start) Alignment.CenterStart else Alignment.Center
+            ) {
                 when (cell) {
-                    is Txt -> Text(cell.text, fontSize = 12.5.sp, color = if (cell.dim) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    is Txt -> Text(
+                        cell.text, fontSize = 12.5.sp,
+                        color = if (cell.dim) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false, textAlign = col.align
+                    )
                     is StatusTag -> Box(
-                        Modifier.clip(RoundedCornerShape(7.dp)).background(cell.style.second).padding(horizontal = 6.dp, vertical = 2.dp)
+                        // 状态胶囊固定尺寸：同一列所有行宽度完全一致，列间距在视觉上也完全相等
+                        Modifier.width(col.width - 2.dp).clip(RoundedCornerShape(7.dp)).background(cell.style.second).padding(vertical = 3.dp),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Text(cell.text, fontSize = 10.5.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium, color = cell.style.first, maxLines = 1)
+                        Text(cell.text, fontSize = 10.5.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium, color = cell.style.first, maxLines = 1, softWrap = false, textAlign = TextAlign.Center)
                     }
                 }
             }

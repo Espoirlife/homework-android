@@ -16,7 +16,9 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -54,6 +56,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import android.view.WindowManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.hwt.teacher.data.Completion
 import com.hwt.teacher.data.Correction
@@ -511,20 +517,29 @@ fun RowScope.StatCard(value: String, label: String, compact: Boolean = false, va
     Column(
         modifier = Modifier
             .weight(1f)
+            .height(if (compact) 78.dp else 86.dp)
             .hwtCardShadow(RoundedCornerShape(20.dp))
             .clip(RoundedCornerShape(20.dp))
             .background(LocalHwtColors.current.card)
-            .padding(vertical = if (compact) 12.dp else 14.dp, horizontal = 8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+            .padding(horizontal = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
     ) {
         Text(
             value,
             fontSize = if (compact) 22.sp else 24.sp,
             fontWeight = FontWeight.SemiBold,
             lineHeight = if (compact) 28.sp else 30.sp,
-            color = valueColor ?: MaterialTheme.colorScheme.onSurface
+            color = valueColor ?: MaterialTheme.colorScheme.onSurface,
+            maxLines = 1, softWrap = false,
+            overflow = TextOverflow.Ellipsis
         )
-        Text(label, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 3.dp))
+        Text(
+            label, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 3.dp),
+            maxLines = 1, softWrap = false,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
@@ -749,14 +764,20 @@ data class NavItem(val key: String, val label: String, val icon: ImageVector)
 @Composable
 fun BottomNavBar(items: List<NavItem>, selected: String, onSelect: (String) -> Unit) {
     Box(modifier = Modifier.fillMaxWidth().navigationBarsPadding()) {
+        val isDark = LocalHwtColors.current.isDark
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp)
                 .padding(bottom = 14.dp)
-                .shadow(12.dp, CircleShape, ambientColor = Color(0x14000000), spotColor = Color(0x1A000000))
+                .shadow(
+                    18.dp, CircleShape,
+                    ambientColor = if (isDark) Color(0x66000000) else Color(0x26000000),
+                    spotColor = if (isDark) Color(0x80000000) else Color(0x33000000)
+                )
                 .clip(CircleShape)
                 .background(LocalHwtColors.current.navBar)
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.6f else 0.85f), CircleShape)
                 .height(60.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -879,6 +900,8 @@ sealed interface DialogBody {
         val numeric: Boolean = false,
         val onOk: (String) -> Boolean
     ) : DialogBody
+    /** 自定义表单内容（由业务在确认回调里校验通过后再自行调用 onDismiss 关闭弹窗） */
+    data class Custom(val content: @Composable ColumnScope.() -> Unit) : DialogBody
 }
 
 data class DialogConfig(
@@ -894,23 +917,33 @@ fun HwtDialogHost(config: DialogConfig?, onDismiss: () -> Unit) {
     if (config == null) return
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
+        // 锁死系统不自动推/缩弹窗窗口（部分 ROM 会把 fitTypes 内缩与 imePadding 叠加，导致双重抬升），
+        // 改为实测窗口根布局底边在屏幕上的坐标与输入法顶边坐标，动态算出贴合间距，保证底边正好贴在键盘上沿。
+        val dialogWindow = (LocalView.current.parent as? DialogWindowProvider)?.window
+        LaunchedEffect(dialogWindow) {
+            dialogWindow?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
+        }
+        val density = LocalDensity.current
+        val liftDp = with(density) { WindowInsets.ime.getBottom(density).toDp() }
+
         Box(
-            modifier = Modifier.fillMaxSize().clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onDismiss
-            ),
+            modifier = Modifier.fillMaxSize()
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onDismiss
+                ),
             contentAlignment = Alignment.BottomCenter
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .then(if (liftDp > 0.dp) Modifier.padding(bottom = liftDp) else Modifier.navigationBarsPadding())
                     .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
                     .background(MaterialTheme.colorScheme.surfaceContainer)
                     .clickable(enabled = false) {}
-                    .navigationBarsPadding()
                     .padding(horizontal = 16.dp)
                     .padding(top = 10.dp, bottom = 22.dp)
                     .verticalScroll(rememberScrollState())
@@ -991,6 +1024,18 @@ fun HwtDialogHost(config: DialogConfig?, onDismiss: () -> Unit) {
                                 HwtButton(config.confirm, onClick = {
                                     if (body.onOk(text.trim()) != false) onDismiss()
                                 })
+                            }
+                        }
+                        return@Column
+                    }
+                    is DialogBody.Custom -> {
+                        body.content(this@Column)
+                        Spacer(Modifier.height(16.dp))
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                            HwtButton(config.cancel, onClick = onDismiss, filled = false)
+                            if (config.confirm != null) {
+                                Spacer(Modifier.width(10.dp))
+                                HwtButton(config.confirm, onClick = { config.onConfirm?.invoke() })
                             }
                         }
                         return@Column

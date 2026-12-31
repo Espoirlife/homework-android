@@ -127,7 +127,7 @@ fun EntryScreen(nav: NavHostController, entryVm: EntryViewModel = hiltViewModel(
                         StatCard("${stats.rate}%", "完成率", compact = true, valueColor = MaterialTheme.colorScheme.primary)
                         StatCard("${stats.pending}", "待订正", compact = true, valueColor = extraColors.pend)
                         StatCard("${stats.miss}", "未完成", compact = true, valueColor = extraColors.miss)
-                        StatCard("${rowList.count { it.saved }}/${stats.total}", "已录", compact = true)
+                        StatCard("${rowList.count { it.saved }}", "已录/共${stats.total}", compact = true)
                     }
                 }
 

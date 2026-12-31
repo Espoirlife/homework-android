@@ -31,7 +31,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.hwt.teacher.data.ClassCardView
 import com.hwt.teacher.data.ClassEntity
@@ -327,7 +326,7 @@ fun ClassRuleDialog(
     }
 }
 
-/** 表单类底部弹层（统一与 HwtDialogHost 的 BottomSheet 风格一致） */
+/** 表单类底部弹层：统一委托给 HwtDialogHost 渲染，确保窗口软键盘处理、键盘贴合与滚动行为与所有弹窗一致 */
 @Composable
 fun FormSheet(
     title: String,
@@ -336,41 +335,10 @@ fun FormSheet(
     onConfirm: () -> Unit,
     content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit
 ) {
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
-    ) {
-        Box(
-            modifier = Modifier.fillMaxSize().clickable(onClick = onDismiss),
-            contentAlignment = Alignment.BottomCenter
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainer)
-                    .clickable(enabled = false, onClick = {})
-                    .padding(horizontal = 16.dp)
-                    .navigationBarsPadding()
-                    .padding(top = 12.dp, bottom = 22.dp)
-            ) {
-                Box(
-                    Modifier.width(34.dp).height(4.dp).clip(RoundedCornerShape(2.dp))
-                        .background(MaterialTheme.colorScheme.outlineVariant).align(Alignment.CenterHorizontally)
-                )
-                Spacer(Modifier.height(14.dp))
-                Text(title, fontSize = 18.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
-                Spacer(Modifier.height(12.dp))
-                content()
-                Spacer(Modifier.height(16.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    HwtButton("取消", onClick = onDismiss, filled = false)
-                    Spacer(Modifier.width(10.dp))
-                    HwtButton(confirmText, onClick = onConfirm)
-                }
-            }
-        }
+    val config = remember(title, confirmText, onConfirm, content) {
+        DialogConfig(title = title, body = DialogBody.Custom(content), confirm = confirmText, onConfirm = onConfirm)
     }
+    HwtDialogHost(config = config, onDismiss = onDismiss)
 }
 
 @Composable
