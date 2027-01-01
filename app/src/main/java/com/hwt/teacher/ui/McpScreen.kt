@@ -190,6 +190,12 @@ fun McpScreen(nav: NavHostController, vm: McpViewModel = hiltViewModel()) {
                 FixedStatusChip(if (webdavReady) "已就绪" else "未就绪", if (webdavReady) DChipTone.Ok else DChipTone.Miss)
             }
 
+            Spacer(Modifier.height(12.dp))
+
+            SingleModuleCard("云电脑加密配置", onClick = { nav.navigate("mcp-cloud") }) {
+                FixedStatusChip("密码不外发", DChipTone.Primary)
+            }
+
             if (changedAccount) {
                 Banner(AppIcons.Info, "请恢复原 WebDAV 地址和账号后重试（为保护旧数据，不会向新目录或新账号上传快照）。", BannerTone.Err)
             }

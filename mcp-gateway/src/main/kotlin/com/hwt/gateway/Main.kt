@@ -88,11 +88,13 @@ internal fun runProfile(
     out: PrintStream = System.out,
     prompt: ConsolePrompt = TerminalPrompt(),
     hasConsole: () -> Boolean = { (prompt as? TerminalPrompt)?.isInteractive() ?: true },
-    serve: (Source) -> Unit = { serveStdio(it) }
+    serve: (Source) -> Unit = { serveStdio(it) },
+    stdin: () -> String = { System.`in`.bufferedReader(Charsets.UTF_8).readText() }
 ): Int {
     return try {
-        when (args.toList()) {
-            listOf("configure") -> {
+        when (args.firstOrNull()) {
+            "configure" -> {
+                if (args.size != 1) throw UserError(usage)
                 if (!hasConsole()) throw UserError(missingConsole)
                 val profile = profileProvider()
                 val url = prompt.readLine("WebDAV MCP directory (HTTPS, including /mcp/): ")?.trim()
@@ -103,19 +105,52 @@ internal fun runProfile(
                     ?: throw UserError("无法从终端安全读取密码。请换用支持 TTY 的 SSH 或终端窗口执行。")
                 val loaded = profile.verifyAndSave(url, user, password)
                 out.printf("OK. %d class(es), snapshot %s%n", loaded.data.classes.size, loaded.data.generatedAt)
-                out.println(if (profile.isDpapi()) "凭据由当前 Windows 用户 DPAPI 加密保存。"
-                    else "凭据以 0600 权限保存在程序目录的 data/config.json（未做静态加密）。")
+                out.println(when {
+                    profile.isDpapi() -> "凭据由当前 Windows 用户 DPAPI 加密保存。"
+                    profile is LinuxProfile -> "配置已加密保存在 data/config.enc（AES-256-GCM，0600）。"
+                    else -> "配置已保存。"
+                })
             }
-            listOf("clear") -> { profileProvider().clear(); out.println("Cleared local configuration and cache.") }
-            listOf("status") -> {
+            "pubkey" -> {
+                if (args.size != 1) throw UserError(usage)
+                val profile = profileProvider()
+                if (profile !is LinuxProfile) throw UserError("pubkey 仅适用于 Linux CLI 版本。")
+                val id = profile.publicIdentity()
+                out.println("公钥: ${id.publicToken}")
+                out.println("指纹: ${id.fingerprint}")
+                out.println("请把公钥粘贴到手机端「MCP 数据服务 → 云电脑加密配置」，核对指纹一致后生成密文。")
+            }
+            "import" -> {
+                val profile = profileProvider()
+                if (profile !is LinuxProfile) throw UserError("import 仅适用于 Linux CLI 版本。")
+                val token = when {
+                    args.size == 1 -> stdin()
+                    args.size == 3 && args[1] == "--file" -> {
+                        val file = Path.of(args[2])
+                        if (!Files.isRegularFile(file)) throw UserError("找不到导入文件：${args[2]}")
+                        Files.readString(file, Charsets.UTF_8)
+                    }
+                    args.size == 2 && args[1] == "--stdin" -> stdin()
+                    else -> throw UserError("用法: ./homework-mcp import --file <密文文件> 或 ./homework-mcp import --stdin")
+                }
+                val loaded = profile.importToken(token)
+                out.printf("OK. %d class(es), snapshot %s%n", loaded.data.classes.size, loaded.data.generatedAt)
+                out.println("配置已加密保存（AES-256-GCM）。")
+            }
+            "clear" -> { if (args.size != 1) throw UserError(usage); profileProvider().clear(); out.println("Cleared local configuration and cache.") }
+            "status" -> {
+                if (args.size != 1) throw UserError(usage)
                 val profile = profileProvider()
                 val loaded = profile.load()
                 val account = profile.account()
                 out.println(Gson().toJson(loaded.metadata() + mapOf("class_count" to loaded.data.classes.size,
                     "url" to (account?.directory ?: ""), "user" to (account?.user ?: ""))))
             }
-            listOf("serve"), emptyList<String>() -> serve(profileProvider().session())
-            listOf("help"), listOf("--help"), listOf("-h") -> out.println(usage)
+            "serve", null -> {
+                if (args.isNotEmpty() && args.size != 1) throw UserError(usage)
+                serve(profileProvider().session())
+            }
+            "help", "--help", "-h" -> out.println(usage)
             else -> throw UserError(usage)
         }
         0
@@ -136,8 +171,8 @@ fun main(args: Array<String>) {
 /** Linux CLI 入口：配置固定在 lib/ 上一级的 data/，不依赖 HOME 或当前工作目录。 */
 fun linuxMain(args: Array<String>) {
     val exit = runProfile(args, { LinuxProfile(linuxDataHome()) },
-        "Usage: ./homework-mcp configure | status | clear | serve",
-        "请在云电脑交互式终端（SSH 或带 TTY 的网页终端）中运行 ./homework-mcp configure；密码不要作为命令参数传入。",
+        "Usage: ./homework-mcp configure | pubkey | import --file <密文文件> | import --stdin | status | clear | serve",
+        "请在云电脑交互式终端（SSH 或带 TTY 的网页终端）中运行 ./homework-mcp configure；或使用 ./homework-mcp pubkey / import 通过手机加密配置完成配置。",
         serve = { serveStdio(it, LINUX_VERSION) })
     if (exit != 0) exitProcess(exit)
 }

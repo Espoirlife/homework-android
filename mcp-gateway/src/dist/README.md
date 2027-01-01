@@ -1,6 +1,6 @@
-# 作业统计 MCP · Linux CLI（stdio）
+# 作业统计 MCP · Linux CLI（stdio）v0.3.0
 
-轻量、无桌面、无常驻服务的 Linux 网关，直接读取手机发布到 WebDAV 的授权快照，通过 stdio 接入 Muse 等 AI 客户端。
+轻量、无桌面、无常驻服务的 Linux 网关，直接读取手机发布到 WebDAV 的授权快照，通过 stdio 接入 Muse 等 AI 客户端。v0.3.0 起支持**公钥加密导入配置**与**落盘 AES-256-GCM 加密**，WebDAV 密码不需要发进对话框，也不会以明文文件保存。
 
 ## 1. 环境要求
 
@@ -23,7 +23,7 @@ java -version
 curl -fsSL https://raw.githubusercontent.com/Espoirlife/homework-android/main/install.sh | sh -s -- --dir <persistent-workdir>/homework-mcp
 
 # 方式 B：指定版本（Release 标签为 mcp-linux-v<版本>，脚本会自动查询最新版本）
-curl -fsSL https://raw.githubusercontent.com/Espoirlife/homework-android/main/install.sh | sh -s -- --dir <persistent-workdir>/homework-mcp --version 0.2.0
+curl -fsSL https://raw.githubusercontent.com/Espoirlife/homework-android/main/install.sh | sh -s -- --dir <persistent-workdir>/homework-mcp --version 0.3.0
 ```
 
 也可以先下载脚本再运行：`curl -fsSL -o install.sh https://raw.githubusercontent.com/Espoirlife/homework-android/main/install.sh && sh install.sh --dir <persistent-workdir>/homework-mcp`。
@@ -44,9 +44,12 @@ curl -fsSL https://raw.githubusercontent.com/Espoirlife/homework-android/main/in
 <persistent-workdir>/homework-mcp/
 ├── homework-mcp            # CLI 入口脚本（0755）
 ├── lib/                    # Java 程序与依赖（不含 JRE）
-└── data/                   # 首次 configure 后自动创建
-    ├── config.json         # WebDAV 配置（0600，明文，受文件权限保护）
-    ├── snapshot.json       # 离线缓存（0600）
+└── data/                   # 首次 configure / pubkey / import 后自动创建
+    ├── config.enc          # WebDAV 配置（0600，AES-256-GCM 加密）
+    ├── snapshot.enc        # 离线缓存（0600，AES-256-GCM 加密）
+    ├── master.key          # 本地主密钥（0600，仅在本机生成，从不外发）
+    ├── identity.key        # 本机 EC P-256 身份私钥（0600，仅在本机生成）
+    ├── used-jti            # 已导入密文的一次性序号（0600，防重放）
     └── profile.lock        # 并发锁文件
 ```
 
@@ -60,7 +63,24 @@ curl -fsSL https://raw.githubusercontent.com/Espoirlife/homework-android/main/in
 
 ## 4. 配置 WebDAV
 
-**重要：用哪个 Linux 用户运行 Muse，就用哪个 Linux 用户执行 `configure`。** 因为 `data/` 强制为 `0700`、凭据文件强制为 `0600`，其他用户（包括运行 Muse 的另一个账号）将无法读取。若 Muse 由非当前用户运行，可使用：
+> **重要：必须使用运行 Muse 的同一个 Linux 用户执行。** `data/` 强制为 `0700`，凭据和密钥文件为 `0600`；用别的用户（如 root）配置后，Muse 会读不到。可用 `sudo -u <muse运行用户> ...` 切换。
+
+### 方式 A：手机公钥加密导入（推荐，密码不进对话框）
+
+1. 在云电脑终端执行 `./homework-mcp pubkey`，输出 `公钥: HMKP1:...` 与 `指纹: xxxx-xxxx-xxxx-xxxx`（**公钥可公开**）。
+2. 打开手机「设置 → MCP 数据服务 → 云电脑加密配置」：粘贴公钥，核对**公钥指纹**一致，选择有效期（默认 1 小时，可选 10 分钟 / 24 小时），点「生成加密配置」。
+3. 点「**复制给 Agent 的导入指令**」，把整段内容直接发给 Muse（或手动保存为文件执行 `./homework-mcp import --file <文件>`）。模板里只有 `HMCP1....` 密文与导入要求，**不含 WebDAV 密码、用户名或明文地址**。
+4. Muse 在云电脑执行 `./homework-mcp import --file ...`（或 `--stdin`），网关自动完成：
+   - 校验这段密文是否发给本机（`kid`）、未过期（`exp`）、未使用过（`jti` 防重放）；
+   - 用本机私钥（`data/identity.key`）解密；
+   - **在线连接并验证 WebDAV 快照**，验证通过才写入（失败不影响原有可用配置）；
+   - 用本机主密钥以 AES-256-GCM 加密写入 `data/config.enc` 和 `data/snapshot.enc`（`0600`）。
+
+**导入成功后的同一段密文不能再次导入**；想换账号或重配，在手机重新生成一次即可。加密在纯内存中完成，`identity.key` 与 `master.key` 从不外发。
+
+### 方式 B：终端交互式配置（保留）
+
+**请在云电脑的交互式终端中运行**（SSH 或带 TTY 的网页终端；纯管道输入会被拒绝，密码不要写进命令参数或环境变量）：
 
 ```bash
 sudo -u <muse运行用户> ./homework-mcp configure
@@ -88,14 +108,16 @@ cd <persistent-workdir>/homework-mcp
 - 只接受 `https://` 地址，不接受重定向，不在 URL 里写账号密码、查询参数或锚点。
 - 先在线验证并校验远端快照，**验证通过后才覆盖旧配置**；失败时原有可用配置保持不变。
 - 再次运行 `configure` 可换账号或换目录；已运行的 MCP 会话不会悄悄切到新账号，重启 Muse 的 MCP 服务即可。
-- `data/` 权限为 `0700`，`config.json` / `snapshot.json` 权限为 `0600`。若文件被其他账号可读，网关拒绝读取并提示 `chmod 600`。
+- `data/` 权限为 `0700`，`config.enc` / `snapshot.enc` / `identity.key` / `master.key` 权限为 `0600`。若文件被其他账号可读，网关拒绝读取并提示 `chmod 600`。
+- **旧版迁移**：若目录中已有旧版明文 `config.json` / `snapshot.json`，首次执行 `status`、`serve` 或 `import` 时会在锁内加密迁移为 `.enc` 文件并删除明文文件。
 - 解压后如果脚本缺少执行权限（例如经由 zip 工具中转），执行一次 `chmod 755 homework-mcp` 即可。
 
 ## 5. 自检命令
 
 ```bash
 ./homework-mcp status      # 查看来源、快照时间、班级数、数据目录与账号（不输出密码和名单）
-./homework-mcp clear       # 清除本地配置与缓存（不影响手机和云盘数据）
+./homework-mcp clear       # 清除本地加密配置与缓存（不影响手机和云盘数据；保留本机公钥身份）
+./homework-mcp pubkey      # 输出本机公钥与指纹（可公开）
 ```
 
 ## 6. 接入 Muse
@@ -122,8 +144,9 @@ cd <persistent-workdir>/homework-mcp
 - **非实时数据**：Muse 读到的是手机最近发布的快照。工具结果中的 `meta.data_time`（UTC）是快照时间，`meta.source` 为 `webdav` 或 `cache`。
 - **离线缓存**：每次查询都会先检查远端 `manifest.json`。仅在网络故障（超时/断连）且缓存于 24 小时内验证过时降级为 `cache` 并提示过期；401/403、快照损坏、校验失败**不会**回退到旧数据。
 - **手机停止共享**：手机撤销授权后，网关读取到撤销清单立即拒绝服务并清除本地缓存。
-- **凭据保护**：与 Windows DPAPI 不同，Linux 版凭据保存在 `data/config.json` 中，未做静态加密，依赖云电脑用户隔离与 `0600` 权限。云盘上的快照也是明文 JSON；Muse 的模型服务商可能收到查询结果，请确认数据授权。
-- **卸载/清理**：先停止 Muse 的 MCP 服务，执行 `./homework-mcp clear`，再删除整个 `homework-mcp` 目录；如需彻底取消访问，请同时在 WebDAV 服务端废止该应用密码并在手机端停止 MCP 同步。
+- **对话框安全**：发进对话的密文只对目标云电脑公钥加密，聊天历史泄露也解不开密码。落盘的 `config.enc`、`snapshot.enc` 同样以 AES-256-GCM 加密，不再出现明文配置或明文缓存。
+- **本机边界**：为了重启后无需人工解锁即可工作，`identity.key` 与 `master.key` 保存在同一目录的 `data/` 中（`0600`），未再用额外口令加密。因此“防护边界”是**对话框/日志泄露**与**配置/缓存文件单独外发**；如果攻击者拿到了你云电脑账号的完整文件访问权限（或 root），仍可读本地私钥解密。第一阶段未实现手机签名信任绑定，任何拿到你公钥的人都能构造密文，但只有能通过网络访问你自己 WebDAV 且密码正确的密文才会通过在线校验；请勿让他人随意在你的机器上执行 `import`。
+- **卸载/清理**：先停止 Muse 的 MCP 服务，执行 `./homework-mcp clear`（仅清除配置与缓存，保留本机公钥身份，之后重新发新密文即可，无需重新配置 Muse）；彻底卸载则直接删除整个 `homework-mcp` 目录，并在手机端停止共享、在 WebDAV 服务端废止应用密码。
 
 ## 8. 升级
 

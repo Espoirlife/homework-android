@@ -48,11 +48,14 @@ enum class FileProtection { DPAPI, POSIX }
 class ProtectedFile internal constructor(
     private val path: Path,
     private val protection: FileProtection = FileProtection.DPAPI,
-    private val posix: PosixPermissions = NioPosixPermissions
+    private val posix: PosixPermissions = NioPosixPermissions,
+    private val masterKey: (() -> ByteArray)? = null
 ) {
-    constructor(path: Path, protection: FileProtection) : this(path, protection, NioPosixPermissions)
+    constructor(path: Path, protection: FileProtection) : this(path, protection, NioPosixPermissions, null)
+    internal constructor(path: Path, protection: FileProtection, posix: PosixPermissions) : this(path, protection, posix, null)
     private val isWindows = System.getProperty("os.name").startsWith("Windows")
     private val useDpapi = protection == FileProtection.DPAPI
+    private val aad: String = path.fileName?.toString() ?: "data"
 
     init {
         if (useDpapi && !isWindows) throw UserError("DPAPI 仅支持 Windows；Linux 请使用 POSIX 权限模式。")
@@ -65,7 +68,15 @@ class ProtectedFile internal constructor(
         if (!Files.exists(path, NOFOLLOW_LINKS)) return null
         if (!useDpapi) verifyPrivateFile(path)
         val bytes = Files.readAllBytes(path)
-        return if (useDpapi) dpapi(false, bytes) else bytes
+        if (useDpapi) return dpapi(false, bytes)
+        val mk = masterKey?.invoke() ?: return bytes
+        // 兼容旧版未加密的 .json 文件；正常新版 .enc 文件必须是 HMENC1 密文。
+        if (bytes.size >= 6 && bytes.copyOfRange(0, 6).contentEquals("HMENC1".toByteArray(Charsets.US_ASCII))) {
+            return try { ConfigEnvelope.decryptLocal(mk, aad, bytes) }
+            catch (_: Exception) { throw UserError("本地加密文件解密失败（${path.fileName}），文件可能已损坏。请重新配置。") }
+        }
+        if (aad.endsWith(".enc")) throw UserError("本地加密文件格式异常（${path.fileName}），请重新配置。")
+        return bytes
     }
 
     fun write(bytes: ByteArray) {
@@ -78,11 +89,12 @@ class ProtectedFile internal constructor(
             } finally { Files.deleteIfExists(tmp) }
             return
         }
+        val payload = masterKey?.invoke()?.let { ConfigEnvelope.encryptLocal(it, aad, bytes) } ?: bytes
         createPrivateDirectory(path.parent, posix)
         val tmp = Files.createTempFile(path.parent, ".mcp-", ".tmp")
         try {
             posix.write(tmp, OWNER_ONLY_FILE)
-            Files.write(tmp, bytes)
+            Files.write(tmp, payload)
             Files.move(tmp, path, java.nio.file.StandardCopyOption.ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING)
             posix.write(path, OWNER_ONLY_FILE)
         } finally { Files.deleteIfExists(tmp) }

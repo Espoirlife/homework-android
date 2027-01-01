@@ -34,7 +34,7 @@ tasks.check {
 
 // ---- Linux CLI 发行包：纯 Java（不含 JRE、JNA），stdio，POSIX 权限保护 ----
 
-val linuxVersion = "0.2.0"
+val linuxVersion = "0.3.0"
 val linuxBundleDir = layout.buildDirectory.dir("linux/bundle")
 val linuxArchiveBase = "homework-mcp-$linuxVersion-linux-cli"
 

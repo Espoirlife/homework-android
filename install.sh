@@ -30,7 +30,7 @@ usage() {
 
 选项：
   --dir DIR          安装目录（默认 $HOME/.local/share/homework-mcp；也可用环境变量 INSTALL_DIR）
-  --version VERSION  指定版本，例如 0.2.0（默认查询最新 mcp-linux-v* 发行版）
+  --version VERSION  指定版本，例如 0.3.0（默认查询最新 mcp-linux-v* 发行版）
   --no-jre           找不到 Java 17+ 时不自动下载 Temurin 17 JRE
   -h, --help         显示本帮助
 
@@ -149,7 +149,7 @@ if [ -z "$VERSION" ]; then
 else
     VERSION="${VERSION#mcp-linux-v}"
     VERSION="${VERSION#v}"
-    case "$VERSION" in ''|*[!0-9.]*) die "版本号格式应为 0.2.0（当前: $VERSION）。" ;; esac
+    case "$VERSION" in ''|*[!0-9.]*) die "版本号格式应为 0.3.0（当前: $VERSION）。" ;; esac
     TAG="mcp-linux-v$VERSION"
 fi
 say "目标版本: $VERSION（$TAG）"
@@ -341,7 +341,10 @@ fi
 say ""
 say "下一步（请在与 Muse 相同的 Linux 用户下运行）："
 say "  cd \"$INSTALL_DIR\""
-say "  ./homework-mcp configure"
+say "  ./homework-mcp pubkey                 # 公钥可公开：粘贴到手机「云电脑加密配置」生成密文"
+say "  # 收到手机密文后导入（密码不进对话框，落盘自动加密）："
+say "  # ./homework-mcp import --file <密文文件>"
+say "  # 或在交互终端直接填写密码：./homework-mcp configure"
 say "  ./homework-mcp status"
 say ""
 say "Muse 自定义 stdio MCP 配置："
