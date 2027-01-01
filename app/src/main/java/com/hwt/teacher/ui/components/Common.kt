@@ -204,8 +204,21 @@ fun SectionTitle(text: String, modifier: Modifier = Modifier) {
     )
 }
 
+/** 分组小标题（可选 verticalPadding 使标题在上下两个模块之间等距居中） */
 @Composable
-fun GroupTitle(text: String) = SectionTitle(text)
+fun GroupTitle(text: String, verticalPadding: Dp? = null) {
+    if (verticalPadding == null) {
+        SectionTitle(text)
+    } else {
+        Text(
+            text = text,
+            modifier = Modifier.padding(start = 20.dp, end = LayoutSpacing.Screen, top = verticalPadding, bottom = verticalPadding),
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
+        )
+    }
+}
 
 // ---------- 列表项 ----------
 

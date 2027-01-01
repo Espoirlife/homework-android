@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -125,15 +126,13 @@ fun QrPrintScreen(
         ) { mode = it }
 
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 36.dp)) {
-            GroupTitle("排版参数")
-            SettingsGroup {
+            GroupTitle("排版参数", verticalPadding = 10.dp)
+            HwtCard(
+                contentPadding = 0.dp,
+                modifier = Modifier.padding(horizontal = LayoutSpacing.Screen)
+            ) {
                 if (mode == "all") {
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text("班级", fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurface)
+                    ParamRow("班级") {
                         SelectPill(currentClass?.name ?: "无") {
                             dialog = DialogConfig(
                                 "切换班级",
@@ -142,14 +141,8 @@ fun QrPrintScreen(
                             )
                         }
                     }
-                    HwtDivider()
                 }
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text("每行个数", fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurface)
+                ParamRow("每行个数") {
                     SelectPill(settings.qrPerRow.toString()) {
                         dialog = DialogConfig(
                             "每行个数",
@@ -159,13 +152,7 @@ fun QrPrintScreen(
                         )
                     }
                 }
-                HwtDivider()
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text("容错级别", fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurface)
+                ParamRow("容错级别") {
                     SelectPill(settings.qrLevel) {
                         dialog = DialogConfig(
                             "容错级别",
@@ -175,13 +162,7 @@ fun QrPrintScreen(
                         )
                     }
                 }
-                HwtDivider()
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text("页边距", fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurface)
+                ParamRow("页边距") {
                     SelectPill("${settings.qrMargin} mm") {
                         dialog = DialogConfig(
                             "页边距",
@@ -191,12 +172,7 @@ fun QrPrintScreen(
                         )
                     }
                 }
-                HwtDivider()
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("包含学号", fontSize = 15.sp, modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface)
+                ParamRow("包含学号", showDivider = false) {
                     HwtSwitch(settings.qrWithNo) {
                         vm.updateParams(settings.qrPerRow, settings.qrMargin, settings.qrLevel, it)
                     }
@@ -204,7 +180,7 @@ fun QrPrintScreen(
             }
 
             if (mode == "pick") {
-                GroupTitle("选择补打学生（可跨班级、每人可选不同份数）")
+                GroupTitle("选择补打学生（可跨班）", verticalPadding = 10.dp)
                 HwtCard(
                     modifier = Modifier.padding(horizontal = LayoutSpacing.Screen),
                     contentPadding = 14.dp
@@ -281,8 +257,8 @@ fun QrPrintScreen(
                         HwtDivider()
                         Spacer(Modifier.height(10.dp))
                         Text(
-                            "份数设置（同一人的几枚连在一起排，方便剪下分发）",
-                            fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                            "每人份数",
+                            fontSize = 12.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Spacer(Modifier.height(8.dp))
                         Row(
@@ -341,16 +317,11 @@ fun QrPrintScreen(
                             }
                             Spacer(Modifier.height(6.dp))
                         }
-                    } else {
-                        Text(
-                            "切换上方班级标签可继续勾其他班学生，已选不会丢失。",
-                            fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp)
-                        )
                     }
                 }
             }
 
-            GroupTitle(if (mode == "all") "A4 预览" else "补打预览")
+            GroupTitle(if (mode == "all") "A4 预览" else "补打预览", verticalPadding = 10.dp)
             when {
                 mode == "all" && students == null -> Unit // 名单未读出留白
                 mode == "all" && studentList.isEmpty() -> EmptyState(AppIcons.Qr, "没有学生", "先导入名单才能生成贴纸")
@@ -433,5 +404,28 @@ private fun StepperButton(label: String, enabled: Boolean, onClick: () -> Unit) 
             label, fontSize = 15.sp, fontWeight = FontWeight.Medium,
             color = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
         )
+    }
+}
+
+@Composable
+private fun ParamRow(
+    title: String,
+    showDivider: Boolean = true,
+    trailing: @Composable () -> Unit
+) {
+    Column {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                title, fontSize = 15.sp, fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Spacer(Modifier.width(10.dp))
+            trailing()
+        }
+        if (showDivider) HwtDivider()
     }
 }
