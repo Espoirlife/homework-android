@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<title>作业统计 MCP 助手 · 使用指南</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f0ecf0;color:#1c1b1e;font:16px/1.85 'Microsoft YaHei UI',sans-serif}main{max-width:1040px;margin:auto;display:grid;grid-template-columns:235px minmax(0,1fr);gap:32px;padding:36px 22px}nav{position:sticky;top:28px;align-self:start}nav a{display:block;color:#484649;padding:6px 10px;text-decoration:none;border-radius:6px}a:hover,a:focus-visible{background:#e2dfff;color:#5754a8}article{background:#fefcfc;padding:28px 40px;border-radius:12px}h1,h2{line-height:1.45;margin:0 0 .6em}h1{font-size:28px}h2{font-size:21px;color:#5754a8}section{padding:26px 0 12px;border-top:1px solid #c9c5ca;scroll-margin-top:12px}header{padding-bottom:16px}strong,small{color:#5754a8}p,ul,ol{margin:8px 0 16px}ul,ol{padding-left:1.5em}li{margin:4px 0}pre,aside{padding:14px 18px;border-radius:8px;background:#f0ecf0;white-space:pre-wrap;overflow-wrap:anywhere}aside{background:#e2dfff}code{overflow-wrap:anywhere}dt{font-weight:bold}dd{margin:0 0 14px;color:#484649}nav b{display:block;margin:0 10px 12px}svg{vertical-align:middle;margin-right:10px}@media(max-width:810px){main{display:block;padding:14px}nav{position:static;margin:8px 0 20px}article{padding:24px 18px}h1{font-size:23px}}@media print{nav{display:none}main{display:block;padding:0}article{padding:0}body{background:white}}
+</style></head><body><main>
+<nav aria-label="目录"><b><svg aria-hidden="true" width="32" height="32" viewBox="21 21 66 66"><rect x="21" y="21" width="66" height="66" rx="10" fill="#5754a8"/><path d="M38.6 52.1L49.4 64.5L69.3 42.9" fill="none" stroke="white" stroke-width="7.2" stroke-linecap="round" stroke-linejoin="round"/></svg>使用指南</b>
+<a href="#intro">01　软件介绍</a><a href="#phone">02　Android 手机端</a><a href="#windows">03　Windows 端</a><a href="#client">04　AI 客户端接入</a><a href="#questions">05　常用提问</a><a href="#faq">06　常见问题</a><a href="#privacy">07　数据安全与隐私</a><a href="#upgrade">08　升级、迁移与清除</a></nav>
+<article><header><small>Windows x64　/　v0.2.0</small><h1>作业统计 MCP 助手</h1>先让手机发布数据，再用电脑验证，最后把网关接入 AI 客户端。</header>
+<section id="intro"><h2>01　软件介绍</h2><p>网关是 AI 客户端和作业数据之间的只读工具。手机通过 WebDAV 将已授权班级保存到云盘，电脑读取最近一次发布的副本，称为“快照”。它不是手机实时画面，也不能修改作业。</p><aside>准备好支持 HTTPS 的 WebDAV 目录、应用密码，以及支持本地 stdio 服务的桌面 AI 客户端。助手本身不能聊天。</aside></section>
+<section id="phone"><h2>02　Android 手机端</h2><ol><li>在「设置 → WebDAV 配置」启用并测试目录，例如 <code>https://dav.example.org/homework/</code>。每部发布手机独享一个目录，手机需有创建、读取、写入和删除权限。普通自动备份可不开启。</li><li>打开「设置 → MCP 数据服务」，仅勾选需要分享的班级。建议保留学生代号，只有确有授权才使用真实姓名。</li><li>点击「开启并同步」，看到成功时间再到电脑操作。云盘的 <code>mcp/</code> 子目录会出现数据清单和快照。</li></ol></section>
+<section id="windows"><h2>03　Windows 端</h2><ol><li>下载并完整解压 ZIP，例如放到 <code>D:\工具\Homework-MCP</code>。不要单独移动 EXE。无需安装 Java。</li><li>双击 <strong>作业统计 MCP 助手.exe</strong>。在「数据连接」填写手机上的服务器地址、用户名（例如 teacher-example）和应用密码。电脑推荐使用只允许读取该子目录的独立账号。</li><li>核对数据目录为 <code>https://dav.example.org/homework/mcp/</code>。已带 mcp/ 的地址不会再追加。点击「验证并保存」，在线校验通过后，凭据才在本机加密保存。</li><li>在「数据预览」核对来源、更新时间、姓名授权和人数。点击班级可展开最近五次作业。下次打开会自动检测。切换账号请在「数据连接」点击「修改配置」，重新填写应用密码。</li></ol></section>
+<section id="client"><h2>04　AI 客户端接入</h2><p>在「MCP 接入」点击「开始自检」。助手会启动同目录的网关，完成握手、获取工具、查询服务状态及班级，随后关闭测试进程。通过自检只说明本机网关能工作。</p><p>在客户端添加服务，名称为 <code>homework</code>，传输方式选 <code>stdio</code>。分别复制命令和参数，或复制完整 JSON。已有配置时，只把单个服务对象放在 <code>mcpServers</code> 下的 <code>homework</code> 键中，保留其他服务。</p>
+<pre>{
+  "mcpServers": {
+    "homework": {
+      "command": "D:\\工具\\Homework-MCP\\Homework-MCP.exe",
+      "args": ["serve"]
+    }
+  }
+}</pre><p>以上仅为示例。请使用助手生成的实际路径，不要填写密码。保存并重新加载客户端，在对话中发送测试提问，核对班级数量与时间。完成后可关闭助手。</p></section>
+<section id="questions"><h2>05　常用提问</h2><ul><li>请使用作业统计 MCP 工具，查询当前数据来源和数据更新时间，列出所有已授权班级及各班学生人数，并注明是否为实时数据。</li><li>请统计一班最近一次作业的完成情况，分别列出明确未完成和未录入的人数。</li><li>请根据学生代号生成本周作业报告，注明统计日期范围。</li><li>请查询最近一次作业的评级分布和待订正情况，标明哪些是默认状态。</li></ul><p>未录入不代表未交。报表按手机默认状态统计，完成率包含部分完成。</p></section>
+<section id="faq"><h2>06　常见问题</h2><dl><dt>无法连接 WebDAV</dt><dd>使用以 https:// 开头的最终地址，不支持重定向。检查证书与电脑时间。401 或 403 请检查用户名、应用密码和目录读取权限。</dd><dt>找不到快照或校验失败</dt><dd>先核对 mcp/ 目录，再到手机确认开启服务、选择班级并手动同步。普通备份不是授权快照。</dd><dt>数据没有更新</dt><dd>后台同步可能延迟。先在手机确认最新同步成功，再在电脑刷新。超过 24 小时会提示数据可能过旧。</dd><dt>为什么显示离线缓存？</dt><dd>网络中断时只允许读取最近 24 小时内验证过的同账号缓存。缓存验证时间和作业更新时间不同。认证失败、撤销授权、证书或快照校验失败不会使用旧缓存。</dd><dt>客户端无法调用</dt><dd>先自检，再核对路径指向 Homework-MCP.exe 而不是助手。参数只有 serve。确认客户端支持本地 stdio，允许使用工具并重启该服务。双击网关只会等待输入。</dd></dl></section>
+<section id="privacy"><h2>07　数据安全与隐私</h2><p>云盘快照是明文 JSON。即使用代号，班级名称和作业标题也可能包含姓名。AI 客户端可能向模型服务商发送查询结果，请事先确认处理权限。不要把应用密码发给 AI。</p><p>配置和缓存由当前 Windows 用户的 DPAPI 加密，同一账号下的其他程序仍可能访问。助手不自动修改客户端配置，也不上传使用记录。</p><p>换账号、改目录或关闭 WebDAV 前，先在手机停止同步并确认清理成功。断网时撤销不能立即到达云端，已下载的副本也无法远程收回。</p></section>
+<section id="upgrade"><h2>08　升级、迁移与清除</h2><p>先停止客户端里的网关并关闭助手，再将新版完整解压至新目录。同一 Windows 用户可沿用旧配置，路径改变时重新复制命令。换电脑或 Windows 账号请重新验证，不要复制加密文件。软件不自动检查更新。</p><p>清理时先停止所有网关，再到「数据连接」点击「清除本地配置及缓存」并确认。此操作只清除本机凭据和缓存，不会清除手机、云盘或客户端配置。仅删除程序目录不会清除用户目录下的 .homework-mcp 数据。</p></section>
+</article></main></body></html>

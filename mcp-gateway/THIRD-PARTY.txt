@@ -1,0 +1,15 @@
+Homework MCP for Windows - third-party notices
+
+Apache License 2.0 (see Apache-2.0.txt):
+  FlatLaf - FormDev Software GmbH
+  Kotlin standard library and JetBrains annotations - JetBrains s.r.o. and contributors
+  Gson and Error Prone annotations - Google LLC and contributors
+  OkHttp and Okio - Square, Inc. and contributors
+  Java Native Access (JNA and JNA Platform) - JNA contributors
+  JNA is distributed here under its Apache 2.0 option. See META-INF/LICENSE
+  in the JNA jars for details, including notices for native components.
+
+Original notices remain in the jars, including the Mozilla public suffix
+list notice in okhttp3/internal/publicsuffix/NOTICE (MPL 2.0).
+The bundled OpenJDK runtime has separate licensing and third-party notices
+under runtime/legal, including the GPL v2 with Classpath Exception.

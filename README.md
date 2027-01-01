@@ -14,14 +14,14 @@
 - **统计报表**：单次作业 / 个人两个维度；完成率、待订正、未完成名单实时呈现；导出 `.xlsx`（对齐「作业登记表」版式），或经系统分享发送到金山文档、WPS、微信等
 - **备份恢复**：自有格式 JSON 导出 / 导入；WebDAV 自动备份（兼容坚果云、Nextcloud 等），停止操作 30 秒后合并上传，两次自动上传至少间隔 5 分钟；WebDAV 密码经 Android KeyStore 加密存储
 
-## 电脑本地 MCP（第一阶段）
+## Windows 作业统计 MCP 助手 v0.2.0
 
-在「设置 → MCP 数据服务」选择授权班级，以独立的 `mcp/` 子目录同步只读快照。默认关闭，默认替换学生姓名。支持 Windows 本地 stdio 客户端，详见 [演示、配置与隐私说明](docs/mcp-guide.md)。不提供实时访问或写入。
+在「设置 → MCP 数据服务」选择授权班级，以独立的 `mcp/` 子目录同步只读快照。默认关闭，默认替换学生姓名。解压后双击「作业统计 MCP 助手.exe」验证连接、预览授权数据和生成配置。AI 客户端通过 stdio 调用同目录的 Homework-MCP.exe，无需常驻助手。详见 [配置与隐私说明](docs/mcp-guide.md) 和 [离线指南](docs/使用说明.html)。不提供实时访问或写入。
 
 在 Windows x64、JDK 17 环境执行以下命令运行模拟测试、生成网关及压缩包：
 
 ```powershell
-.\gradlew.bat :mcp-gateway:smokeTest :mcp-gateway:installDist
+.\gradlew.bat :mcp-gateway:check :mcp-desktop:check :mcp-desktop:installDist
 ```
 
 ```powershell

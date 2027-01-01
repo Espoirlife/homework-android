@@ -24,6 +24,44 @@ private class FakeCloud : SnapshotWriter {
     }
 }
 
+private fun verifyProfile(cloud: FakeCloud, data: Snapshot) {
+    val dir = Files.createTempDirectory("profile-test-")
+    val profile = WindowsProfile(dir) { cloud }
+    val second = WindowsProfile(dir) { cloud }
+    val url = "https://example.invalid/mcp/"
+    val credentials = dir.resolve("config.dpapi")
+    val snapshot = dir.resolve("snapshot.dpapi")
+    // v0.1.0 加密配置结构，独立于新版写入函数。
+    ProtectedFile(credentials).write("""{"url":"$url","user":"old","password":"example","profile":"old-id"}""".toByteArray())
+    check(profile.account() == Account(url, "old"))
+    val openClient = second.session()
+    check(openClient.load().data == data)
+    val saved = Files.readAllBytes(credentials)
+    val cached = Files.readAllBytes(snapshot)
+    for (error in listOf(DavError(401), IOException(), javax.net.ssl.SSLException("invalid"))) {
+        cloud.fail = error
+        check(runCatching { profile.verifyAndSave(url, "new", "test".toCharArray()) }.isFailure)
+        check(saved.contentEquals(Files.readAllBytes(credentials)) && cached.contentEquals(Files.readAllBytes(snapshot)))
+    }
+    cloud.fail = null
+    profile.verifyAndSave(url, "new", "test".toCharArray())
+    check(second.account() == Account(url, "new"))
+    check(runCatching { openClient.load() }.exceptionOrNull() is UserError)
+    check(runCatching { second.loadFor(Account(url, "old")) }.exceptionOrNull() is UserError)
+    cloud.fail = IOException()
+    check(second.load().source == "cache")
+    Files.write(snapshot, cached)
+    check(runCatching { profile.load() }.isFailure) // 不接受旧 profile 的缓存
+    cloud.fail = null
+    second.load()
+    profile.clear()
+    check(runCatching { second.load() }.isFailure && !Files.exists(credentials) && !Files.exists(snapshot))
+    Files.delete(dir.resolve("profile.lock"))
+    Files.delete(dir)
+    cloud.downloads = 0
+    println("PASS: legacy DPAPI configuration, rejected edits, immediate cache, account isolation and clear")
+}
+
 fun main() {
     val pupils = (1..4).map { Pupil("p$it", alias("p$it")) }
     val a = Homework("a1", "测试作业", "2026-12-01", listOf(
@@ -43,6 +81,12 @@ fun main() {
     val file = if (System.getProperty("os.name").startsWith("Windows")) ProtectedFile(temp.resolve("cache")) else null
     var now = 1L
     fun gateway() = WebdavSource(cloud, "test", file) { now }
+    check(dataDirectory("  https://example.invalid/班 级/// ") == "https://example.invalid/%E7%8F%AD%20%E7%BA%A7/mcp/")
+    check(dataDirectory("https://example.invalid/mcp/") == dataDirectory("https://example.invalid"))
+    for (invalid in listOf("http://test", "https:///test", "https://a:b@test", "https://test?x", "https://test#x")) {
+        check(runCatching { dataDirectory(invalid) }.exceptionOrNull() is UserError)
+    }
+    if (file != null) verifyProfile(cloud, data)
     val source = gateway()
     val protocol = Protocol(source)
     fun rpc(method: String, params: String = "{}") = JsonParser.parseString(protocol.respond(

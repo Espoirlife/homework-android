@@ -41,6 +41,10 @@ class WebdavSource(
             ?.takeIf { it.profile == profile }?.also { it.data.validate() }
     }.getOrNull()
 
+    internal fun persistTo(target: ProtectedFile) {
+        target.write(gson.toJson(checkNotNull(cache)).toByteArray())
+    }
+
     private fun invalidate() {
         cache = null
         file?.clear()
@@ -65,12 +69,17 @@ class WebdavSource(
                 val old = cache
                 if (old != null && clock() - old.checked in 0L until 86_400_000L) return Loaded(old.data, "cache")
                 invalidate()
-                throw UserError("WebDAV 暂不可用，没有 24 小时内验证的本地缓存。")
+                throw UserError(if (file == null) "无法连接 WebDAV，请检查网络和服务器地址后重试。"
+                    else "无法连接 WebDAV，也没有 24 小时内验证的本地缓存。请检查网络。")
             }
             invalidate()
             throw when (e) {
                 is UserError -> e
-                is DavError -> UserError("WebDAV HTTP ${e.status}，请检查只读授权、mcp/ 地址及首次同步。")
+                is DavError -> UserError(when (e.status) {
+                    401, 403 -> "认证失败或无读取权限（${e.status}），请检查用户名、应用密码和目录授权。"
+                    404 -> "找不到快照（404）。请检查数据目录，并在手机「MCP 数据服务」中开启并同步。"
+                    else -> "WebDAV 返回 HTTP ${e.status}，请检查服务器和目录地址，不支持重定向。"
+                })
                 is SSLException -> UserError("WebDAV TLS 校验失败。")
                 else -> UserError("快照版本、完整性或本地缓存异常，请重新同步。")
             }
