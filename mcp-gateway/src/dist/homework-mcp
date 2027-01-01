@@ -1,0 +1,43 @@
+#!/bin/sh
+# 作业统计 Linux CLI（stdio MCP）。配置与缓存固定保存在脚本所在目录的 data/。
+set -eu
+umask 077
+
+SCRIPT="$0"
+while [ -L "$SCRIPT" ]; do
+    LINK="$(readlink "$SCRIPT")" || break
+    case "$LINK" in
+        /*) SCRIPT="$LINK" ;;
+        *) SCRIPT="$(dirname -- "$SCRIPT")/$LINK" ;;
+    esac
+done
+BASE_DIR="$(CDPATH= cd -- "$(dirname -- "$SCRIPT")" && pwd -P)"
+
+if [ -x "$BASE_DIR/runtime/bin/java" ]; then
+    JAVA="$BASE_DIR/runtime/bin/java"
+elif [ -n "${JAVA_HOME:-}" ] && [ -x "$JAVA_HOME/bin/java" ]; then
+    JAVA="$JAVA_HOME/bin/java"
+else
+    JAVA="$(command -v java 2>/dev/null || true)"
+fi
+
+if [ -z "$JAVA" ] || [ ! -x "$JAVA" ]; then
+    echo "未找到 Java 17+。请重新运行在线安装脚本（会自动获取便携 JRE），或安装 OpenJDK 17 并设置 JAVA_HOME。" >&2
+    exit 1
+fi
+
+MAJOR="$("$JAVA" -version 2>&1 | awk -F'"' '/version/ { print $2; exit }' | cut -d. -f1 || true)"
+if [ "$MAJOR" = "1" ]; then
+    MAJOR="$("$JAVA" -version 2>&1 | awk -F'"' '/version/ { print $2; exit }' | cut -d. -f2 || true)"
+fi
+case "$MAJOR" in
+    ''|*[!0-9]*) ;;
+    *)
+        if [ "$MAJOR" -lt 17 ]; then
+            echo "需要 Java 17 或更高版本，当前: $("$JAVA" -version 2>&1 | head -n 1)。请设置 JAVA_HOME 指向 JDK 17+，或重新运行在线安装脚本。" >&2
+            exit 1
+        fi
+        ;;
+esac
+
+exec "$JAVA" -Dfile.encoding=UTF-8 "-Dhomework.mcp.home=$BASE_DIR/data" -cp "$BASE_DIR/lib/homework-mcp.jar" com.hwt.gateway.LinuxCli "$@"

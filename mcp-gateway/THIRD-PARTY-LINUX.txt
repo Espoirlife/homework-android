@@ -1,0 +1,10 @@
+Homework MCP for Linux CLI - third-party notices
+
+Apache License 2.0 (see Apache-2.0.txt):
+  Kotlin standard library and JetBrains annotations - JetBrains s.r.o. and contributors
+  Gson and Error Prone annotations - Google LLC and contributors
+  OkHttp and Okio - Square, Inc. and contributors
+
+Original notices remain in the jars, including the Mozilla public suffix
+list notice in okhttp3/internal/publicsuffix/NOTICE (MPL 2.0).
+Java runtime is provided by the user (OpenJDK 17+); JNA is not bundled.

@@ -2,11 +2,13 @@ package com.hwt.gateway
 
 import com.google.gson.Gson
 import com.hwt.teacher.snapshot.*
-import com.sun.jna.platform.win32.Crypt32Util
 import java.io.IOException
 import java.nio.file.Files
+import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.Path
-import java.nio.file.StandardCopyOption.*
+import java.nio.file.StandardOpenOption.*
+import java.nio.file.attribute.PosixFileAttributeView
+import java.nio.file.attribute.PosixFilePermission
 import java.time.Instant
 import javax.net.ssl.SSLException
 
@@ -14,18 +16,115 @@ class UserError(message: String) : Exception(message)
 data class Loaded(val data: Snapshot, val source: String)
 fun interface Source { fun load(): Loaded }
 
-/** 配置和离线数据均由当前 Windows 用户的 DPAPI 保护。 */
-class ProtectedFile(private val path: Path) {
-    fun read(): ByteArray? = if (Files.exists(path)) Crypt32Util.cryptUnprotectData(Files.readAllBytes(path)) else null
+/** POSIX 权限操作抽象，便于在非 POSIX 系统（如 NTFS）上用模拟后端验证权限规则。 */
+internal interface PosixPermissions {
+    fun supported(dir: Path): Boolean
+    fun read(path: Path): Set<PosixFilePermission>
+    fun write(path: Path, permissions: Set<PosixFilePermission>)
+    fun createDir(path: Path)
+}
+
+internal object NioPosixPermissions : PosixPermissions {
+    override fun supported(dir: Path): Boolean = try {
+        Files.getFileAttributeView(dir, PosixFileAttributeView::class.java, NOFOLLOW_LINKS) != null
+    } catch (_: Exception) { false }
+
+    override fun read(path: Path): Set<PosixFilePermission> = Files.getPosixFilePermissions(path, NOFOLLOW_LINKS)
+    override fun write(path: Path, permissions: Set<PosixFilePermission>) {
+        Files.setPosixFilePermissions(path, permissions)
+    }
+    override fun createDir(path: Path) { Files.createDirectories(path) }
+}
+
+private val OWNER_ONLY_FILE = setOf(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE)
+private val OWNER_ONLY_DIR = setOf(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE, PosixFilePermission.OWNER_EXECUTE)
+
+enum class FileProtection { DPAPI, POSIX }
+
+/**
+ * DPAPI 模式用当前 Windows 用户的 CryptProtectData 保护；POSIX 模式用目录 0700、文件 0600 保护。
+ * DPAPI 通过反射调用，POSIX 模式运行时完全不加载 JNA。
+ */
+class ProtectedFile internal constructor(
+    private val path: Path,
+    private val protection: FileProtection = FileProtection.DPAPI,
+    private val posix: PosixPermissions = NioPosixPermissions
+) {
+    constructor(path: Path, protection: FileProtection) : this(path, protection, NioPosixPermissions)
+    private val isWindows = System.getProperty("os.name").startsWith("Windows")
+    private val useDpapi = protection == FileProtection.DPAPI
+
+    init {
+        if (useDpapi && !isWindows) throw UserError("DPAPI 仅支持 Windows；Linux 请使用 POSIX 权限模式。")
+        if (!useDpapi && !posix.supported(requireNotNull(path.toAbsolutePath().normalize().parent))) {
+            throw UserError("文件系统不支持 POSIX 权限，请把 homework-mcp 放在支持 chmod 的本地持久磁盘（如 ext4）。")
+        }
+    }
+
+    fun read(): ByteArray? {
+        if (!Files.exists(path, NOFOLLOW_LINKS)) return null
+        if (!useDpapi) verifyPrivateFile(path)
+        val bytes = Files.readAllBytes(path)
+        return if (useDpapi) dpapi(false, bytes) else bytes
+    }
+
     fun write(bytes: ByteArray) {
-        Files.createDirectories(path.parent)
-        val tmp = Files.createTempFile(path.parent, "mcp-", ".tmp")
+        if (useDpapi) {
+            Files.createDirectories(path.parent)
+            val tmp = Files.createTempFile(path.parent, "mcp-", ".tmp")
+            try {
+                Files.write(tmp, dpapi(true, bytes))
+                Files.move(tmp, path, java.nio.file.StandardCopyOption.ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+            } finally { Files.deleteIfExists(tmp) }
+            return
+        }
+        createPrivateDirectory(path.parent, posix)
+        val tmp = Files.createTempFile(path.parent, ".mcp-", ".tmp")
         try {
-            Files.write(tmp, Crypt32Util.cryptProtectData(bytes))
-            Files.move(tmp, path, ATOMIC_MOVE, REPLACE_EXISTING)
+            posix.write(tmp, OWNER_ONLY_FILE)
+            Files.write(tmp, bytes)
+            Files.move(tmp, path, java.nio.file.StandardCopyOption.ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+            posix.write(path, OWNER_ONLY_FILE)
         } finally { Files.deleteIfExists(tmp) }
     }
+
     fun clear() { Files.deleteIfExists(path) }
+
+    private fun dpapi(protect: Boolean, bytes: ByteArray): ByteArray = try {
+        val cls = Class.forName("com.sun.jna.platform.win32.Crypt32Util")
+        val method = cls.getMethod(if (protect) "cryptProtectData" else "cryptUnprotectData", ByteArray::class.java)
+        method.invoke(null, bytes) as ByteArray
+    } catch (e: java.lang.reflect.InvocationTargetException) {
+        val cause = e.targetException
+        throw if (cause is RuntimeException) cause else IllegalStateException("DPAPI operation failed", cause)
+    }
+
+    private fun verifyPrivateFile(file: Path) {
+        val perms = try { posix.read(file) } catch (_: UnsupportedOperationException) {
+            throw UserError("无法验证本地文件权限，请检查文件系统。")
+        }
+        if (!Files.isRegularFile(file, NOFOLLOW_LINKS) || perms.any { it != PosixFilePermission.OWNER_READ && it != PosixFilePermission.OWNER_WRITE }) {
+            throw UserError("本地文件权限不安全：${file.fileName} 只允许所有者读写，请执行 chmod 600 后重试。")
+        }
+    }
+
+    companion object {
+        fun supportsPosix(dir: Path): Boolean = NioPosixPermissions.supported(dir)
+        fun createPrivateDirectory(dir: Path) = createPrivateDirectory(dir, NioPosixPermissions)
+
+        /** 逐级创建缺失目录（0700），并把目标目录收紧为 0700，不改动已存在的上级目录权限。 */
+        internal fun createPrivateDirectory(dir: Path, posix: PosixPermissions) {
+            val absolute = dir.toAbsolutePath().normalize()
+            if (Files.exists(absolute, NOFOLLOW_LINKS)) {
+                if (posix.read(absolute) != OWNER_ONLY_DIR) posix.write(absolute, OWNER_ONLY_DIR)
+                return
+            }
+            val parent = requireNotNull(absolute.parent)
+            if (!Files.exists(parent, NOFOLLOW_LINKS)) createPrivateDirectory(parent, posix)
+            posix.createDir(absolute)
+            posix.write(absolute, OWNER_ONLY_DIR)
+        }
+    }
 }
 
 data class Config(val url: String, val user: String, val password: String, val profile: String)

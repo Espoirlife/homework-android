@@ -30,6 +30,28 @@
 
 公共数据模型与统计逻辑位于 `homework-core`。`mcp-gateway` 为只读网关，发行包位于 `mcp-gateway/build/windows/` 的时间戳子目录。
 
+## Linux CLI 网关（stdio，适用于 Muse 云电脑等 Linux 环境）
+
+面向允许自定义 stdio MCP 的 Linux 环境（如 Muse 云电脑持久化工作目录）。入口为单个 POSIX shell 脚本 `homework-mcp`，配置与缓存保存在同目录 `data/`（`0700`/`0600`），不依赖 `HOME`、无需 root、无桌面、无 HTTP 端口。
+
+- 运行要求：Linux + Java 17+，文件系统支持 POSIX 权限；包内为纯 Java，不含 JRE 与 JNA，x86_64 / ARM64 通用。若系统没有 Java 17+，在线安装脚本会自动下载经 SHA-256 校验的便携 Temurin 17 JRE 到 `runtime/`。
+- **在线安装/升级**（发布标签 `mcp-linux-v0.2.0`，安装脚本在仓库根目录 `install.sh`）：
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Espoirlife/homework-android/main/install.sh | sh -s -- --dir <persistent-workdir>/homework-mcp
+```
+
+可选 `--version 0.2.0` 指定版本、`--no-jre` 禁止自动下载 JRE；重复执行即升级并保留 `data/` 与 `runtime/`。完整说明见 `mcp-gateway/src/dist/README.md` 或 Release 页面。
+- 构建与打包（Windows 或 Linux 上均可，已自动处理 LF 行尾和 tar 内 `0755` 权限）：
+
+```powershell
+.\gradlew.bat :mcp-gateway:verifyLinuxPackage --init-script "D:/Projects/.tools/mirrors.init.gradle"
+```
+
+产物：`mcp-gateway/build/linux/homework-mcp-0.2.0-linux-cli.tar.gz`、`SHA256SUMS.txt`，以及 Release 用的 `mcp-gateway/build/linux/install/{install.sh,SHA256SUMS.txt}`。
+
+部署、WebDAV `configure` 与 Muse 配置步骤见发行包内 `README.md`，开发与平台隔离设计见 [docs/mcp-linux-cli.md](docs/mcp-linux-cli.md)。Windows 版本继续使用 `WindowsProfile`（DPAPI），行为不变。
+
 ## 技术栈
 
 | 层 | 选型 |
